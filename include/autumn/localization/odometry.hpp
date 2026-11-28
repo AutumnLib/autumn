@@ -4,14 +4,17 @@
 #include "autumn/hardware/motor_group.hpp"
 #include "autumn/localization/tracking_wheel.hpp"
 #include "autumn/util/pose.hpp"
+#include "autumn/localization/odom_delta.hpp"
 #include "autumn/util/units.hpp"
 
 #include "pros/imu.hpp"
 #include "pros/motor_group.hpp"
 #include "pros/rtos.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace autumn {
 
@@ -98,11 +101,25 @@ public:
     Pose getPose() const;
     void setPose(const Pose& pose);
 
+    /** Returns the most recent local odometry increment (empty if never updated). */
+    OdomDelta getLastOdomDelta() const;
+
+    /** Replay every delta with sequence strictly greater than seq. */
+    std::vector<OdomDelta> getOdomDeltasSince(std::uint32_t seq) const;
+
+    OdomSnapshot getOdomSnapshot() const;
+
+    /**
+     * Sets pose only if the published sequence still equals expectedSeq.
+     * @return true if the write was applied.
+     */
+    bool setPoseIfSeq(const Pose& pose, std::uint32_t expectedSeq, bool (*abortIf)() = nullptr);
+
     // One odometry tick. updateLoop() calls this, and host tests call it directly.
     void update();
 
     // Monotonic counter incremented every successful update (NlGanma odom seq pattern).
-    std::uint32_t updateCount() const { return updateCount_; }
+    std::uint32_t updateCount() const { return seq_; }
 
 private:
     void updateLoop();
@@ -123,9 +140,18 @@ private:
     double prevLeft_ = 0.0;
     double prevRight_ = 0.0;
     bool hasPrevDrive_ = false;
-    std::uint32_t updateCount_ = 0;
 
     static constexpr double kMaxWheelDeltaInPerTick = 24.0;
+
+    static constexpr std::size_t kDeltaHistory = 256;
+    std::array<OdomDelta, kDeltaHistory> deltaHistory_{};
+    std::size_t deltaHead_ = 0;
+    std::size_t deltaCount_ = 0;
+    std::uint32_t seq_ = 0;
+    std::uint32_t lastUpdateMs_ = 0;
+    OdomDelta lastDelta_{};
+
+    void recordDelta(float localX, float localY, float deltaTheta, float dt);
 };
 
 } // namespace autumn

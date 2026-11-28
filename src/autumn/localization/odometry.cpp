@@ -5,6 +5,7 @@
 #include "pros/error.h"
 
 #include <cmath>
+#include <vector>
 
 namespace autumn {
 
@@ -41,7 +42,72 @@ void Odometry::reset(const Pose& pose) {
     mutex_.take();
     pose_ = pose;
     hasPrevDrive_ = false;
+    seq_ = 0;
+    deltaHead_ = 0;
+    deltaCount_ = 0;
+    lastUpdateMs_ = 0;
+    lastDelta_ = {};
     mutex_.give();
+}
+
+void Odometry::recordDelta(float localX, float localY, float deltaTheta, float dt) {
+    ++seq_;
+    OdomDelta delta{};
+    delta.localX = localX;
+    delta.localY = localY;
+    delta.deltaTheta = deltaTheta;
+    delta.dt = dt;
+    delta.seq = seq_;
+    lastDelta_ = delta;
+    deltaHistory_[deltaHead_] = delta;
+    deltaHead_ = (deltaHead_ + 1) % kDeltaHistory;
+    if (deltaCount_ < kDeltaHistory) {
+        ++deltaCount_;
+    }
+}
+
+OdomDelta Odometry::getLastOdomDelta() const {
+    mutex_.take();
+    const OdomDelta copy = lastDelta_;
+    mutex_.give();
+    return copy;
+}
+
+std::vector<OdomDelta> Odometry::getOdomDeltasSince(std::uint32_t seq) const {
+    mutex_.take();
+    std::vector<OdomDelta> out;
+    out.reserve(deltaCount_);
+    for (std::size_t i = 0; i < deltaCount_; ++i) {
+        const std::size_t idx = (deltaHead_ + kDeltaHistory - deltaCount_ + i) % kDeltaHistory;
+        const OdomDelta& d = deltaHistory_[idx];
+        if (d.seq > seq) {
+            out.push_back(d);
+        }
+    }
+    mutex_.give();
+    return out;
+}
+
+OdomSnapshot Odometry::getOdomSnapshot() const {
+    mutex_.take();
+    OdomSnapshot snap{pose_, seq_};
+    mutex_.give();
+    return snap;
+}
+
+bool Odometry::setPoseIfSeq(const Pose& pose, std::uint32_t expectedSeq, bool (*abortIf)()) {
+    mutex_.take();
+    if (seq_ != expectedSeq) {
+        mutex_.give();
+        return false;
+    }
+    if (abortIf != nullptr && abortIf()) {
+        mutex_.give();
+        return false;
+    }
+    pose_ = pose;
+    mutex_.give();
+    return true;
 }
 
 void Odometry::calibrateImu() {
@@ -170,9 +236,17 @@ void Odometry::update() {
         }
     }
 
+    const float localX = static_cast<float>(to_inches(strafe));
+    const float localY = static_cast<float>(to_inches(forward));
+    const float dTheta = static_cast<float>(to_radians(deltaHeading));
+    const std::uint32_t nowMs = pros::millis();
+    const float dt =
+        lastUpdateMs_ == 0 ? 0.01f : static_cast<float>(nowMs - lastUpdateMs_) / 1000.0f;
+
     mutex_.take();
+    lastUpdateMs_ = nowMs;
     integrate(strafe, 0_in, forward, deltaHeading);
-    ++updateCount_;
+    recordDelta(localX, localY, dTheta, dt);
     mutex_.give();
 }
 
