@@ -124,6 +124,7 @@ public:
 private:
     void updateLoop();
     void integrate(Length deltaLeft, Length deltaRight, Length deltaVertical, Angle deltaHeading);
+    void alignSensorsToPose();
 
     OdomConfig config_;
     Pose pose_;
