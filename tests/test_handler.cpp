@@ -6,6 +6,8 @@
 #include "pros/rtos.hpp"
 #include "pros/screen.hpp"
 
+#include <memory>
+
 using namespace autumn;
 
 TEST_CASE("motion handler runs, waits for a point, and reports idle afterwards") {
@@ -52,16 +54,19 @@ TEST_CASE("waitUntilTraveled tracks path length from the running motion") {
     pros::testing::setDelayHook(nullptr);
     setMotionCancelled(false);
     resetMotionProgress();
-    double y = 0.0;
-    motion_handler::move([&] {
+    const auto y = std::make_shared<double>(0.0);
+    motion_handler::move([y] {
         for (int i = 0; i < 40; ++i) {
-            y += 0.75;
-            sampleMotionProgress(Pose(0.0, y, 0.0));
+            *y += 0.75;
+            sampleMotionProgress(Pose(0.0, *y, 0.0));
             pros::delay(10);
         }
     });
     motion_handler::waitUntilTraveled(20_in);
     CHECK(motionPathDistance() >= 19.0);
+    while (motion_handler::isMoving()) {
+        pros::delay(10);
+    }
 }
 
 TEST_CASE("waitUntilTurned tracks heading change from the running motion") {
@@ -69,30 +74,33 @@ TEST_CASE("waitUntilTurned tracks heading change from the running motion") {
     pros::testing::setDelayHook(nullptr);
     setMotionCancelled(false);
     resetMotionProgress();
-    double heading = 0.0;
-    motion_handler::move([&] {
+    const auto heading = std::make_shared<double>(0.0);
+    motion_handler::move([heading] {
         for (int i = 0; i < 30; ++i) {
-            heading += 3.0;
-            sampleMotionProgress(Pose(0.0, 0.0, heading));
+            *heading += 3.0;
+            sampleMotionProgress(Pose(0.0, 0.0, *heading));
             pros::delay(10);
         }
     });
     motion_handler::waitUntilTurned(45_deg);
     CHECK(motionTurnDegrees() >= 44.0);
+    while (motion_handler::isMoving()) {
+        pros::delay(10);
+    }
 }
 
 TEST_CASE("waitUntilDistance uses distance traveled, not straight-line displacement") {
     pros::testing::resetClock();
     pros::testing::setDelayHook(nullptr);
     setMotionCancelled(false);
-    double y = 0.0;
-    motion_handler::move([&] {
+    const auto y = std::make_shared<double>(0.0);
+    motion_handler::move([y] {
         for (int i = 0; i < 20; ++i) {
-            y += (i < 10) ? 1.0 : -1.0;
+            *y += (i < 10) ? 1.0 : -1.0;
             pros::delay(10);
         }
     });
-    motion_handler::waitUntilDistance(15_in, [&] { return Pose(0.0, y, 0.0); });
+    motion_handler::waitUntilDistance(15_in, [y] { return Pose(0.0, *y, 0.0); });
     CHECK(motion_handler::isMoving());
     motion_handler::cancel();
     pros::delay(40);

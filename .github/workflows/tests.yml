@@ -22,3 +22,5 @@ jobs:
           fi
       - name: Build and run host tests
         run: make -C tests CXX="$CXX"
+      - name: AddressSanitizer host tests
+        run: make -C tests CXX="$CXX" asan
