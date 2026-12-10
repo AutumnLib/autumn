@@ -38,6 +38,46 @@ TEST_CASE("setPose round trip") {
     CHECK(to_degrees(pose.theta) == autumn::test::absApprox(90.0, 1e-6));
 }
 
+TEST_CASE("setPose syncs IMU heading for the next update") {
+    pros::Imu imu(1);
+    pros::Rotation vertical(2);
+    TrackingWheel wheel(&vertical, 2.75_in, 0_in);
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &wheel;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    vertical.setCentidegrees(0);
+    odometry.update();
+    odometry.setPose(Pose(0.0, 0.0, 90.0));
+    odometry.update();
+
+    CHECK(to_degrees(odometry.getPose().theta) == autumn::test::absApprox(90.0, 0.5));
+}
+
+TEST_CASE("reset clears tracking wheel delta baseline") {
+    pros::Imu imu(1);
+    pros::Rotation vertical(2);
+    TrackingWheel wheel(&vertical, 2.75_in, 0_in);
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &wheel;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    vertical.setCentidegrees(0);
+    odometry.update();
+    vertical.setCentidegrees(centidegreesForInches(15.0, 2.75));
+    odometry.update();
+    odometry.reset(Pose{});
+    vertical.setCentidegrees(centidegreesForInches(15.0, 2.75));
+    odometry.update();
+
+    CHECK(to_inches(odometry.getPose().y) == autumn::test::absApprox(0.0, 0.25));
+    CHECK(to_inches(odometry.getPose().x) == autumn::test::absApprox(0.0, 0.25));
+}
+
 TEST_CASE("vertical wheel plus IMU at heading 0 reports +y") {
     pros::Imu imu(1);
     pros::Rotation vertical(2);
