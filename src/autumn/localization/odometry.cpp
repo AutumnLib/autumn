@@ -149,27 +149,20 @@ void Odometry::alignSensorsToPose() {
     hasPrevDrive_ = false;
 }
 
-void Odometry::integrate(Length deltaLeft, Length deltaRight, Length deltaVertical, Angle deltaHeading) {
-    // deltaVertical is forward (local Y). Horizontal strafe is passed as the
-    // average of the drive wheels only when it was stored in deltaLeft/Right
-    // by update(); the dedicated strafe distance is deltaLeft when deltaRight
-    // is zero and a horizontal reading was folded into deltaLeft by update().
-    // Callers pack forward in deltaVertical and strafe in deltaLeft, and pass
-    // deltaRight as 0. IME forward is already folded into deltaVertical.
-    const double strafe = to_inches(deltaLeft);
-    const double forward = to_inches(deltaVertical);
-    (void)deltaRight;
+void Odometry::integrate(Length strafe, Length forward, Angle deltaHeading) {
+    const double strafeIn = to_inches(strafe);
+    const double forwardIn = to_inches(forward);
     const double dTheta = to_radians(deltaHeading);
 
     double localX = 0.0;
     double localY = 0.0;
     if (std::abs(dTheta) < 1e-6) {
-        localX = strafe;
-        localY = forward;
+        localX = strafeIn;
+        localY = forwardIn;
     } else {
         const double factor = 2.0 * std::sin(dTheta / 2.0) / dTheta;
-        localX = factor * strafe;
-        localY = factor * forward;
+        localX = factor * strafeIn;
+        localY = factor * forwardIn;
     }
 
     const double heading = to_radians(pose_.theta) + dTheta / 2.0;
@@ -261,7 +254,7 @@ void Odometry::update() {
 
     mutex_.take();
     lastUpdateMs_ = nowMs;
-    integrate(strafe, 0_in, forward, deltaHeading);
+    integrate(strafe, forward, deltaHeading);
     recordDelta(localX, localY, dTheta, dt);
     mutex_.give();
 }
