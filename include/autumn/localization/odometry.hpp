@@ -123,7 +123,7 @@ public:
 
 private:
     void updateLoop();
-    void integrate(Length deltaLeft, Length deltaRight, Length deltaVertical, Angle deltaHeading);
+    void integrate(Length strafe, Length forward, Angle deltaHeading);
     void alignSensorsToPose();
 
     OdomConfig config_;
