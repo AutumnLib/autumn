@@ -47,6 +47,7 @@ void Odometry::reset(const Pose& pose) {
     deltaCount_ = 0;
     lastUpdateMs_ = 0;
     lastDelta_ = {};
+    alignSensorsToPose();
     mutex_.give();
 }
 
@@ -106,6 +107,7 @@ bool Odometry::setPoseIfSeq(const Pose& pose, std::uint32_t expectedSeq, bool (*
         return false;
     }
     pose_ = pose;
+    alignSensorsToPose();
     mutex_.give();
     return true;
 }
@@ -130,7 +132,21 @@ Pose Odometry::getPose() const {
 void Odometry::setPose(const Pose& pose) {
     mutex_.take();
     pose_ = pose;
+    alignSensorsToPose();
     mutex_.give();
+}
+
+void Odometry::alignSensorsToPose() {
+    if (imu_ != nullptr) {
+        imu_->setRotation(pose_.theta);
+    }
+    if (config_.verticalWheel != nullptr) {
+        config_.verticalWheel->resetDeltaBaseline();
+    }
+    if (config_.horizontalWheel != nullptr) {
+        config_.horizontalWheel->resetDeltaBaseline();
+    }
+    hasPrevDrive_ = false;
 }
 
 void Odometry::integrate(Length deltaLeft, Length deltaRight, Length deltaVertical, Angle deltaHeading) {

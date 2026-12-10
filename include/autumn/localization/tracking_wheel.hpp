@@ -31,6 +31,9 @@ public:
     Length readAndResetDelta();
     Length readAndResetDelta(Angle deltaHeading);
 
+    /** Re-anchor delta tracking to the encoder's current reading. */
+    void resetDeltaBaseline();
+
     Length offset() const { return offset_; }
 
 private:
