@@ -38,6 +38,8 @@ struct SensorConfig {
         float minRange = 1.0f; // inches
         float maxRange = 80.0f; // inches
         int minConfidence = 30; // 0-63, PROS confidence
+        int minObjectSize = 50; // PROS object_size; reject below when size is reported
+        int maxObjectSize = 401;
 };
 
 struct SensorMeasurementDebug {

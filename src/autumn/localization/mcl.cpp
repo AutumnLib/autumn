@@ -379,6 +379,11 @@ MCLMeasurement MCL::update(const std::array<SensorObservation, 4>& observations)
                                  : (conf >= s.minConfidence && conf <= static_cast<std::int32_t>(kMaxConfidence));
         if (confidenceAvailable && !sensorDebug.confidenceAccepted) continue;
 
+        if (observation.objectSize >= 0 &&
+            (observation.objectSize < s.minObjectSize || observation.objectSize > s.maxObjectSize)) {
+            continue;
+        }
+
         const float confidenceScale =
             confidenceAvailable ? clampf(static_cast<float>(conf) / kMaxConfidence, 0.1f, 1.0f) : 1.0f;
         sensorDebug.used = true;
