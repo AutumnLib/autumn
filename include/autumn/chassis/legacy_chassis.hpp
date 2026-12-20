@@ -89,6 +89,14 @@ public:
         }
     }
 
+    void waitUntilTraveled(Length distance) { motion_handler::waitUntilTraveled(distance); }
+
+    void waitUntilTraveled(double distanceInches) { waitUntilTraveled(inches(distanceInches)); }
+
+    void waitUntilTurned(Angle amount) { motion_handler::waitUntilTurned(amount); }
+
+    void waitUntilTurned(double degreesAmount) { waitUntilTurned(degrees(degreesAmount)); }
+
     PID& lateralPid() { return lateralPid_; }
     PID& angularPid() { return angularPid_; }
 
