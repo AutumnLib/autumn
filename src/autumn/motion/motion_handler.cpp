@@ -1,6 +1,8 @@
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_handler.hpp"
 
+#include "autumn/localization/fusion.hpp"
+
 #include "pros/rtos.hpp"
 
 #include <optional>
@@ -8,6 +10,31 @@
 namespace autumn::motion_handler {
 
 static std::optional<pros::Task> motionTask = std::nullopt;
+static localization::Fusion* gFusion = nullptr;
+
+void setFusion(localization::Fusion* fusion) { gFusion = fusion; }
+
+namespace {
+
+void onMotionBegin() {
+    if (gFusion == nullptr) {
+        return;
+    }
+    gFusion->setMotionCorrectionSuppressed(true);
+}
+
+void onMotionEnd() {
+    if (gFusion == nullptr) {
+        return;
+    }
+    gFusion->setMotionCorrectionSuppressed(false);
+    if (gFusion->config_.fusion.enableBoundaryReanchor) {
+        gFusion->requestBoundaryReanchor();
+        gFusion->applyStagedBoundaryReanchor();
+    }
+}
+
+} // namespace
 
 void move(std::function<void()> motion) {
     while (isMoving()) {
@@ -15,11 +42,13 @@ void move(std::function<void()> motion) {
     }
     setMotionCancelled(false);
     resetMotionProgress();
+    onMotionBegin();
     motionTask = pros::Task([motion] {
         if (pros::Task::notify_take(true, 0) == 0) {
             motion();
         }
         resetMotionProgress();
+        onMotionEnd();
     });
 }
 

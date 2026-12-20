@@ -14,7 +14,7 @@ Autumn ships a distance-sensor localization stack under `autumn/localization/`:
 2. Fill `autumn::localization::LocalizationConfig` (defaults mirror tuned values from the MIT reference stack).
 3. Construct `autumn::localization::Fusion`, call `configure(config, odom)`, then `start()` after `odom.start()`.
 4. Use `fusion.getFusedPose()` for telemetry; motions still read `odom.getPose()` because fusion patches odom in place.
-5. Call `fusion.setMotionCorrectionSuppressed(true)` while a motion runs; at `endMotion`, `requestBoundaryReanchor()` + `applyStagedBoundaryReanchor()` commits a larger idle correction if needed.
+5. Call `autumn::motion_handler::setFusion(&fusion)` once at startup. Async motions then suppress corrections automatically and run boundary reanchor when the motion task finishes. You can still call `setMotionCorrectionSuppressed` manually for blocking moves that do not use `motion_handler::move`.
 
 ### Sensor offsets (`SensorConfig`)
 
