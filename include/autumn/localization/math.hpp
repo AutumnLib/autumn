@@ -31,6 +31,10 @@ inline Pose toAutumnPose(const LocPose& pose) {
 
 inline float wrapRad(float angle) { return std::remainder(angle, static_cast<float>(2.0 * M_PI)); }
 
+inline bool isFiniteLocPose(const LocPose& pose) {
+    return std::isfinite(pose.x) && std::isfinite(pose.y) && std::isfinite(pose.theta);
+}
+
 struct Mat3 {
     float m[3][3] = {};
 
@@ -42,6 +46,17 @@ struct Mat3 {
         return out;
     }
 };
+
+inline bool isFiniteMat3(const Mat3& matrix) {
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            if (!std::isfinite(matrix.m[r][c])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
 
 inline Mat3 add(const Mat3& a, const Mat3& b) {
     Mat3 out{};

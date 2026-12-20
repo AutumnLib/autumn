@@ -12,8 +12,30 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 using namespace autumn;
+
+TEST_CASE("EKF update ignores non-finite measurement") {
+    autumn::localization::EKF ekf;
+    ekf.reset({1.0f, 2.0f, 0.0f}, autumn::localization::Mat3::identity(1.0f));
+    autumn::localization::LocPose nanMeas{std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f};
+    autumn::localization::Mat3 r = autumn::localization::Mat3::identity(0.5f);
+    ekf.update(nanMeas, r);
+    CHECK(ekf.state().x == doctest::Approx(1.0f));
+}
+
+TEST_CASE("EKF planar NIS matches XY block when heading unused") {
+    autumn::localization::EKF ekf;
+    ekf.reset({0.0f, 0.0f, 0.0f}, autumn::localization::Mat3::identity(1.0f));
+    autumn::localization::LocPose meas{2.0f, 0.0f, 1.0f};
+    autumn::localization::Mat3 r = autumn::localization::Mat3::identity(1.0f);
+    r.m[2][2] = 100.0f;
+    const float planar = ekf.innovationNISPlanar(meas, r);
+    const float full = ekf.innovationNIS(meas, r);
+    CHECK(planar < full);
+    CHECK(planar == doctest::Approx(2.0f));
+}
 
 TEST_CASE("EKF Joseph update lowers innovation on consistent measurement") {
     autumn::localization::EKF ekf;
