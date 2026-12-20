@@ -3,7 +3,6 @@
 #include "autumn/chassis/drive_curve.hpp"
 #include "autumn/control/pid.hpp"
 #include "autumn/localization/odometry.hpp"
-#include "autumn/logging/error_codes.hpp"
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_handler.hpp"
@@ -37,7 +36,6 @@ struct ControllerSettings {
     double slew = 0.0;
 };
 
-// v2 and h2 are accepted for the LemLib shape. Odometry still uses one wheel per axis.
 struct OdomSensorSet {
     TrackingWheel* vertical1 = nullptr;
     TrackingWheel* vertical2 = nullptr;
@@ -48,6 +46,21 @@ struct OdomSensorSet {
 
 class LegacyChassis {
 public:
+    /** Builds OdomConfig from LemLib-shaped sensor wiring (v1/v2, h1/h2). */
+    static OdomConfig odomConfigFrom(const LegacyDrivetrain& drivetrain, const OdomSensorSet& sensors) {
+        return OdomConfig{
+            .trackWidth = inches(drivetrain.trackWidthIn),
+            .wheelDiameter = inches(drivetrain.wheelDiameterIn),
+            .verticalWheel = sensors.vertical1,
+            .verticalWheel2 = sensors.vertical2,
+            .horizontalWheel = sensors.horizontal1,
+            .horizontalWheel2 = sensors.horizontal2,
+            .imu = sensors.imu,
+            .leftMotors = drivetrain.left,
+            .rightMotors = drivetrain.right,
+        };
+    }
+
     LegacyChassis(LegacyDrivetrain drivetrain, ControllerSettings lateral, ControllerSettings angular,
                   OdomSensorSet sensors, Odometry& odometry, ExpoDriveCurve throttle = ExpoDriveCurve(),
                   ExpoDriveCurve steer = ExpoDriveCurve())
@@ -59,14 +72,7 @@ public:
           angularSettings_(angular),
           lateralPid_(lateral.kP, lateral.kI, lateral.kD, lateral.windupRange, true),
           angularPid_(angular.kP, angular.kI, angular.kD, angular.windupRange, true),
-          sensors_(sensors) {
-        // Odometry still reads one wheel per axis, so the second wheel on an axis
-        // is unused. Say so rather than silently dropping it.
-        if (sensors_.vertical2 != nullptr || sensors_.horizontal2 != nullptr) {
-            reportError(ErrorCode::UnsupportedConfig,
-                        "LegacyChassis: second tracking wheel on an axis is not used by odometry");
-        }
-    }
+          sensors_(sensors) {}
 
     Pose getPose() const { return odometry_.getPose(); }
     void setPose(const Pose& pose) { odometry_.setPose(pose); }

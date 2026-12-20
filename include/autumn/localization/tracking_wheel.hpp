@@ -28,6 +28,11 @@ public:
     void setOffset(Length offset);
 
     Length readDistance() const;
+  /**
+     * Encoder delta since the last read, without center-offset compensation.
+     * Does not advance the stored baseline (see readAndResetDelta).
+     */
+    Length peekLinearDelta() const;
     Length readAndResetDelta();
     Length readAndResetDelta(Angle deltaHeading);
 

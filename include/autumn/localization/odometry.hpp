@@ -22,7 +22,9 @@ struct OdomConfig {
     Length trackWidth = 10.5_in;
     Length wheelDiameter = 4_in;
     TrackingWheel* verticalWheel = nullptr;
+    TrackingWheel* verticalWheel2 = nullptr;
     TrackingWheel* horizontalWheel = nullptr;
+    TrackingWheel* horizontalWheel2 = nullptr;
     pros::Imu* imu = nullptr;
     pros::MotorGroup* leftMotors = nullptr;
     pros::MotorGroup* rightMotors = nullptr;
@@ -60,8 +62,16 @@ public:
             config_.verticalWheel = wheel;
             return *this;
         }
+        Builder& verticalWheel2(TrackingWheel* wheel) {
+            config_.verticalWheel2 = wheel;
+            return *this;
+        }
         Builder& horizontalWheel(TrackingWheel* wheel) {
             config_.horizontalWheel = wheel;
+            return *this;
+        }
+        Builder& horizontalWheel2(TrackingWheel* wheel) {
+            config_.horizontalWheel2 = wheel;
             return *this;
         }
         Builder& imu(pros::Imu* imuDevice) {
@@ -125,6 +135,10 @@ private:
     void updateLoop();
     void integrate(Length strafe, Length forward, Angle deltaHeading);
     void alignSensorsToPose();
+    TrackingWheel* selectPrimaryVerticalWheel() const;
+    Length readForwardDelta(Angle deltaHeading);
+    Length readStrafeDelta(Angle deltaHeading);
+    Angle headingDeltaFromWheelPairs() const;
 
     OdomConfig config_;
     Pose pose_;

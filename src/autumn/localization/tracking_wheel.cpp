@@ -48,6 +48,13 @@ void TrackingWheel::resetDeltaBaseline() {
     hasPrevious_ = true;
 }
 
+Length TrackingWheel::peekLinearDelta() const {
+    if (encoder_ == nullptr || !hasPrevious_) {
+        return 0_in;
+    }
+    return inches(to_inches(readDistance()) - previousPosition_);
+}
+
 Length TrackingWheel::readAndResetDelta() { return readAndResetDelta(0_rad); }
 
 Length TrackingWheel::readAndResetDelta(Angle deltaHeading) {
