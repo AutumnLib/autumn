@@ -7,6 +7,7 @@
 #include "autumn/localization/math.hpp"
 #include "autumn/localization/relocalize.hpp"
 #include "autumn/localization/odometry.hpp"
+#include "autumn/motion/motion_handler.hpp"
 
 #include "pros/distance.hpp"
 
@@ -81,4 +82,39 @@ TEST_CASE("odometry records monotonic sequence deltas") {
     const auto deltas = odom.getOdomDeltasSince(0);
     CHECK(deltas.size() >= 2);
     CHECK(deltas.front().seq < deltas.back().seq);
+}
+
+TEST_CASE("motion_handler toggles fusion suppress for async motions") {
+    pros::testing::resetClock();
+    setMotionCancelled(false);
+
+    OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(odomCfg);
+    odom.reset(Pose{});
+
+    autumn::localization::LocalizationConfig locCfg{};
+    autumn::localization::Fusion fusion;
+    fusion.configure(locCfg, odom);
+    motion_handler::setFusion(&fusion);
+
+    bool sawSuppressedWhileMoving = false;
+    motion_handler::move([&] {
+        for (int i = 0; i < 10; ++i) {
+            if (fusion.isMotionCorrectionSuppressed()) {
+                sawSuppressedWhileMoving = true;
+            }
+            pros::delay(5);
+        }
+    });
+    while (motion_handler::isMoving()) {
+        if (fusion.isMotionCorrectionSuppressed()) {
+            sawSuppressedWhileMoving = true;
+        }
+        pros::delay(1);
+    }
+
+    CHECK(sawSuppressedWhileMoving);
+    CHECK_FALSE(fusion.isMotionCorrectionSuppressed());
+
+    motion_handler::setFusion(nullptr);
 }
