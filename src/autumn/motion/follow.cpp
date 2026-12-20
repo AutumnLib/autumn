@@ -1,4 +1,5 @@
 #include "autumn/motion/follow.hpp"
+#include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_math.hpp"
 
 #include "pros/rtos.hpp"
@@ -89,6 +90,8 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
 
     const double lookaheadIn = std::max(to_inches(lookahead), 1.0);
     const double maxScale = settings.maxVoltage * std::max(0.05, params.maxLateralSpeed.value());
+    resetMotionProgress();
+    sampleMotionProgress(settings.poseGetter());
     const std::uint32_t start = pros::millis();
     std::uint32_t prevTick = start;
     std::size_t lastIndex = 0;
@@ -106,7 +109,9 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
         // but not on the curvature term, which is what keeps the steering correct.
         // The old code rotated the heading without swapping sides, so a curved
         // reversed path drove off with inverted steering.
-        Pose pose = settings.poseGetter();
+        const Pose fieldPose = settings.poseGetter();
+        sampleMotionProgress(fieldPose);
+        Pose pose = fieldPose;
         if (reversed) {
             pose.theta = pose.theta + 180_deg;
         }

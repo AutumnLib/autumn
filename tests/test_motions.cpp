@@ -4,11 +4,14 @@
 
 #include "autumn/control/pid.hpp"
 #include "autumn/motion/follow.hpp"
+#include "autumn/motion/motion_common.hpp"
+#include "autumn/motion/motion_handler.hpp"
 #include "autumn/motion/move_to_point.hpp"
 #include "autumn/motion/move_to_pose.hpp"
 #include "autumn/motion/turn_to.hpp"
 
 #include "pros/motor_group.hpp"
+#include "pros/rtos.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -214,6 +217,28 @@ TEST_CASE("moveToPose is boomerang and finishes on the target heading") {
     CHECK(rig.sim.x() == autumn::test::absApprox(24.0, 4.0));
     CHECK(rig.sim.y() == autumn::test::absApprox(24.0, 4.0));
     CHECK(rig.sim.headingDegrees() == autumn::test::absApprox(90.0, 15.0));
+}
+
+TEST_CASE("waitUntilTraveled returns mid-path during async follow") {
+    pros::testing::resetClock();
+    pros::testing::setDelayHook(nullptr);
+    setMotionCancelled(false);
+    ClosedLoop rig(400.0, 35.0);
+    const std::string body = "0,0,80\n0,48,80\n";
+    asset path{reinterpret_cast<std::uint8_t*>(const_cast<char*>(body.data())), body.size()};
+    motion_handler::move([&] {
+        pros::testing::setDelayHook([&](std::uint32_t milliseconds) { rig.sim.step(milliseconds); });
+        follow(path, 8_in, 10000_ms, false, {}, rig.settings);
+        pros::testing::setDelayHook(nullptr);
+    });
+    motion_handler::waitUntilTraveled(15_in);
+    CHECK(motion_handler::isMoving());
+    CHECK(motionPathDistance() >= 14.0);
+    motion_handler::cancel();
+    pros::delay(40);
+    while (motion_handler::isMoving()) {
+        pros::delay(10);
+    }
 }
 
 TEST_CASE("pure pursuit stays near the path instead of cutting the corner") {
