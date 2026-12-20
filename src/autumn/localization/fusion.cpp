@@ -220,6 +220,21 @@ void fusionTask(void*) {
 
         const std::uint32_t now = pros::millis();
         if (now - lastMclMs >= s.config.fusion.mclPeriodMs) {
+            s.mcl.setMeasurementPoseShift(0.0f, 0.0f);
+            if (s.config.fusion.distanceSampleDelayMs > 0) {
+                const float delaySec =
+                    static_cast<float>(s.config.fusion.distanceSampleDelayMs) * 0.001f;
+                const auto recent = s.odom->getRecentOdomDeltas(delaySec);
+                LocPose delayed = s.odomOnlyPose;
+                for (const OdomDelta& d : recent) {
+                    OdomDelta inv{};
+                    inv.localX = -d.localX;
+                    inv.localY = -d.localY;
+                    inv.deltaTheta = -d.deltaTheta;
+                    delayed = predictPoseOnly(delayed, inv);
+                }
+                s.mcl.setMeasurementPoseShift(delayed.x - s.odomOnlyPose.x, delayed.y - s.odomOnlyPose.y);
+            }
             const MCLMeasurement rawMeas = s.mcl.update();
             MCLMeasurement meas = rawMeas;
             if (rawMeas.activeSensors > 0) {

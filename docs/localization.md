@@ -32,6 +32,7 @@ Adjust `MCLConfig`, `EKFConfig`, and `FusionConfig` in one struct:
 - **Particles**: `mcl.numParticles` (default 500; lower on memory-limited bots).
 - **NIS gate**: `fusion.nisGate` (~9.21 for χ² 3 DOF).
 - **Corrections**: `fusion.maxCorrectionXY` while moving, `fusion.maxBoundaryCorrectionXY` at motion boundaries.
+- **Sensor latency**: `fusion.distanceSampleDelayMs` rewinds odom and shifts MCL raycasts (0 disables; RW often ~40 ms).
 
 ## Attribution
 
