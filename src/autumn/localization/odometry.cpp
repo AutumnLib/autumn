@@ -140,13 +140,75 @@ void Odometry::alignSensorsToPose() {
     if (imu_ != nullptr) {
         imu_->setRotation(pose_.theta);
     }
-    if (config_.verticalWheel != nullptr) {
-        config_.verticalWheel->resetDeltaBaseline();
-    }
-    if (config_.horizontalWheel != nullptr) {
-        config_.horizontalWheel->resetDeltaBaseline();
+    for (TrackingWheel* wheel :
+         {config_.verticalWheel, config_.verticalWheel2, config_.horizontalWheel, config_.horizontalWheel2}) {
+        if (wheel != nullptr) {
+            wheel->resetDeltaBaseline();
+        }
     }
     hasPrevDrive_ = false;
+}
+
+TrackingWheel* Odometry::selectPrimaryVerticalWheel() const {
+    TrackingWheel* primary = config_.verticalWheel;
+    TrackingWheel* secondary = config_.verticalWheel2;
+    if (primary == nullptr) {
+        return secondary;
+    }
+    if (secondary == nullptr) {
+        return primary;
+    }
+    // LemLib 0.5.6: prefer the wheel closer to the rotation center for forward travel.
+    return std::abs(to_inches(primary->offset())) <= std::abs(to_inches(secondary->offset())) ? primary : secondary;
+}
+
+Angle Odometry::headingDeltaFromWheelPairs() const {
+    if (config_.horizontalWheel != nullptr && config_.horizontalWheel2 != nullptr) {
+        const double o1 = to_inches(config_.horizontalWheel->offset());
+        const double o2 = to_inches(config_.horizontalWheel2->offset());
+        const double separation = o1 - o2;
+        if (std::abs(separation) > 1e-6) {
+            const double d1 = to_inches(config_.horizontalWheel->peekLinearDelta());
+            const double d2 = to_inches(config_.horizontalWheel2->peekLinearDelta());
+            return radians(-(d1 - d2) / separation);
+        }
+    }
+    if (config_.verticalWheel != nullptr && config_.verticalWheel2 != nullptr) {
+        const double o1 = to_inches(config_.verticalWheel->offset());
+        const double o2 = to_inches(config_.verticalWheel2->offset());
+        const double separation = o1 - o2;
+        if (std::abs(separation) > 1e-6) {
+            const double d1 = to_inches(config_.verticalWheel->peekLinearDelta());
+            const double d2 = to_inches(config_.verticalWheel2->peekLinearDelta());
+            return radians(-(d1 - d2) / separation);
+        }
+    }
+    return 0_rad;
+}
+
+Length Odometry::readForwardDelta(Angle deltaHeading) {
+    TrackingWheel* wheel = selectPrimaryVerticalWheel();
+    if (wheel == nullptr) {
+        return 0_in;
+    }
+    return wheel->readAndResetDelta(deltaHeading);
+}
+
+Length Odometry::readStrafeDelta(Angle deltaHeading) {
+    TrackingWheel* w1 = config_.horizontalWheel;
+    TrackingWheel* w2 = config_.horizontalWheel2;
+    if (w1 != nullptr && w2 != nullptr) {
+        const Length d1 = w1->readAndResetDelta(deltaHeading);
+        const Length d2 = w2->readAndResetDelta(deltaHeading);
+        return inches((to_inches(d1) + to_inches(d2)) / 2.0);
+    }
+    if (w1 != nullptr) {
+        return w1->readAndResetDelta(deltaHeading);
+    }
+    if (w2 != nullptr) {
+        return w2->readAndResetDelta(deltaHeading);
+    }
+    return 0_in;
 }
 
 void Odometry::integrate(Length strafe, Length forward, Angle deltaHeading) {
@@ -214,25 +276,29 @@ void Odometry::update() {
         hasPrevDrive_ = true;
     }
 
-    if (!hasImu && haveDrive && config_.verticalWheel == nullptr) {
-        const double track = to_inches(config_.trackWidth);
-        if (track > 1e-6) {
-            // Left side forward is clockwise.
-            deltaHeading = radians((to_inches(deltaLeft) - to_inches(deltaRight)) / track);
+    if (!hasImu) {
+        const bool hasHorizPair =
+            config_.horizontalWheel != nullptr && config_.horizontalWheel2 != nullptr;
+        const bool hasVertPair = config_.verticalWheel != nullptr && config_.verticalWheel2 != nullptr;
+        if (hasHorizPair || hasVertPair) {
+            deltaHeading = headingDeltaFromWheelPairs();
+        } else if (haveDrive && config_.verticalWheel == nullptr && config_.verticalWheel2 == nullptr) {
+            const double track = to_inches(config_.trackWidth);
+            if (track > 1e-6) {
+                // Left side forward is clockwise.
+                deltaHeading = radians((to_inches(deltaLeft) - to_inches(deltaRight)) / track);
+            }
         }
     }
 
     Length forward{0_in};
-    if (config_.verticalWheel != nullptr) {
-        forward = config_.verticalWheel->readAndResetDelta(deltaHeading);
+    if (selectPrimaryVerticalWheel() != nullptr) {
+        forward = readForwardDelta(deltaHeading);
     } else if (haveDrive && hasPrevDrive_) {
         forward = inches((to_inches(deltaLeft) + to_inches(deltaRight)) / 2.0);
     }
 
-    Length strafe{0_in};
-    if (config_.horizontalWheel != nullptr) {
-        strafe = config_.horizontalWheel->readAndResetDelta(deltaHeading);
-    }
+    Length strafe = readStrafeDelta(deltaHeading);
 
     if (hasImu && std::abs(to_degrees(deltaHeading)) > 170.0) {
         // Reject an impossible IMU step; fall back to drivetrain heading if available.

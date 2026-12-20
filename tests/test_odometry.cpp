@@ -357,3 +357,56 @@ TEST_CASE("heading keeps accumulating past a full turn with an IMU") {
     CHECK(to_inches(pose.distance(Pose{})) < 0.5);
     CHECK(std::abs(autumn::test::headingDiffDeg(to_degrees(pose.theta), 0.0)) < 1.0);
 }
+
+// LemLib 0.5.6 pair-wheel selection: tests/reference/lemlib-0.5.6/src/lemlib/chassis/odom.cpp
+
+TEST_CASE("dual vertical wheels with offset spread do not translate on in-place turn") {
+    pros::Imu imu(1);
+    pros::Rotation verticalCenter(2);
+    pros::Rotation verticalSide(3);
+    TrackingWheel center(&verticalCenter, 2.75_in, 0_in);
+    TrackingWheel side(&verticalSide, 2.75_in, inches(2.0));
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &center;
+    config.verticalWheel2 = &side;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    verticalCenter.setCentidegrees(0);
+    verticalSide.setCentidegrees(0);
+    odometry.update();
+
+    imu.set_rotation(90.0);
+    verticalSide.setCentidegrees(centidegreesForInches(-2.0 * (M_PI / 2.0), 2.75));
+    odometry.update();
+
+    const Pose pose = odometry.getPose();
+    CHECK(to_inches(pose.distance(Pose{})) < 0.75);
+    CHECK(to_degrees(pose.theta) == autumn::test::absApprox(90.0, 0.5));
+}
+
+TEST_CASE("dual horizontal wheels average strafe travel") {
+    pros::Imu imu(1);
+    pros::Rotation horizontalA(2);
+    pros::Rotation horizontalB(3);
+    TrackingWheel wheelA(&horizontalA, 2.75_in, 0_in);
+    TrackingWheel wheelB(&horizontalB, 2.75_in, 0_in);
+    OdomConfig config;
+    config.imu = &imu;
+    config.horizontalWheel = &wheelA;
+    config.horizontalWheel2 = &wheelB;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    horizontalA.setCentidegrees(0);
+    horizontalB.setCentidegrees(0);
+    odometry.update();
+    horizontalA.setCentidegrees(centidegreesForInches(4.0, 2.75));
+    horizontalB.setCentidegrees(centidegreesForInches(8.0, 2.75));
+    odometry.update();
+
+    const Pose pose = odometry.getPose();
+    CHECK(to_inches(pose.x) == autumn::test::absApprox(-6.0, 0.35));
+    CHECK(to_inches(pose.y) == autumn::test::absApprox(0.0, 0.35));
+}
