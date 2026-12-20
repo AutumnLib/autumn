@@ -5,6 +5,7 @@
 #include "autumn/localization/ekf.hpp"
 #include "autumn/localization/mcl.hpp"
 #include "autumn/localization/odometry.hpp"
+#include "autumn/localization/relocalize.hpp"
 
 #include "pros/rtos.hpp"
 
@@ -321,6 +322,53 @@ void fusionTask(void*) {
                 s.fusedPose.y = limited.y;
                 s.fusedPose.theta = trustedHeading;
                 correctionAccepted = true;
+            }
+
+            if (s.config.fusion.enableMclAliasRecovery && !correctionAccepted && rawMeas.valid &&
+                rawMeas.activeSensors >= 2) {
+                const FusionConfig& fusion = s.config.fusion;
+                LocPose rawPlanar = rawMeas.pose;
+                Mat3 rawCovariance = rawMeas.covariance;
+                stripHeadingFromMeasurement(rawPlanar, rawCovariance, ekfPose.theta);
+                const float rawMclConsistencyNis = s.ekf.innovationNIS(rawPlanar, rawCovariance);
+                const float rawMclPoseDelta = rawPlanar.distance(ekfPose);
+                const float rawMclHeadingDelta = std::fabs(wrapRad(rawMeas.pose.theta - ekfPose.theta));
+                const float rawMclOdomDelta = rawMeas.pose.distance(s.odomOnlyPose);
+                const float essRatio = (s.config.mcl.numParticles > 0)
+                                           ? (rawMeas.ess / static_cast<float>(s.config.mcl.numParticles))
+                                           : 0.0f;
+
+                const bool confidentWrongTrack =
+                    rawMeas.confidence >= fusion.mclRecoveryMinConfidence &&
+                    (rawMclConsistencyNis > fusion.nisGate * fusion.mclRecoveryNisMultiplier ||
+                     ((rawMclPoseDelta > fusion.mclRecoveryMaxPoseDeltaXY ||
+                       rawMclHeadingDelta > fusion.mclRecoveryMaxHeadingDelta) &&
+                      (rawMeas.covariance.m[0][0] + rawMeas.covariance.m[1][1] >=
+                       fusion.mclRecoveryMinCombinedVarXY)));
+
+                const bool lowEssOdomAlias = essRatio < fusion.aliasRecoveryLowEssRatio &&
+                                               s.candidateStableScans >= fusion.aliasRecoveryStableScans &&
+                                               rawMclOdomDelta > fusion.aliasRecoveryMinOdomInnovationXY;
+
+                if (confidentWrongTrack || lowEssOdomAlias) {
+                    LocPose anchor = ekfPose;
+                    bool globalSpread = lowEssOdomAlias;
+                    const auto wallSolve =
+                        solveDirectWallPose(s.config.field, ekfPose, s.config.sensors);
+                    if (wallSolve.has_value() && wallSolve->valid) {
+                        anchor = wallSolve->pose;
+                        anchor.theta = ekfPose.theta;
+                        globalSpread = false;
+                    }
+                    s.mcl.aliasRecoveryReseed(anchor, globalSpread);
+                    meas.pose = anchor;
+                    meas.covariance = makeInitialCovariance(fusion);
+                    meas.confidence = 0.0f;
+                    meas.valid = false;
+                    meas.ess = 0.0f;
+                    s.candidateStableScans = 0;
+                    s.haveCandidatePose = false;
+                }
             }
 
             s.lastMeasurement = meas;

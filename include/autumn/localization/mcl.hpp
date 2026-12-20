@@ -88,6 +88,7 @@ struct MCLConfig { // TUNE
         // Inches of extra side spread per radian turned since the last resample or reset (not per scan);
         // injected only when a scan resamples, with the accumulated turn capped at pi.
         float sideRougheningStdPerRad = 0.0f;
+        float aliasRecoveryInitStdXY = 24.0f; // inches; large enough to spread particles field-wide on 144" fields
 };
 
 struct MCLMeasurement {
@@ -106,6 +107,7 @@ class MCL {
         // clampLocalSeed=false keeps the pre-2026-10 placement of a local seed's failed draws (field-uniform
         // scatter, same RNG consumption); start relocalization uses it so its gated commits stay unchanged.
         void reset(const autumn::localization::LocPose& pose, bool clampLocalSeed = true);
+        void aliasRecoveryReseed(const autumn::localization::LocPose& anchor, bool globalSpread = false);
         void predict(const autumn::OdomDelta& delta);
         MCLMeasurement update();
         MCLMeasurement update(const std::array<SensorObservation, 4>& observations);
