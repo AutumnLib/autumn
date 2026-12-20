@@ -38,6 +38,16 @@ Length TrackingWheel::readDistance() const {
     return inches(radiansMeasured * to_inches(wheelDiameter_) / 2.0);
 }
 
+void TrackingWheel::resetDeltaBaseline() {
+    if (encoder_ == nullptr) {
+        hasPrevious_ = false;
+        return;
+    }
+    const Length current = readDistance();
+    previousPosition_ = to_inches(current);
+    hasPrevious_ = true;
+}
+
 Length TrackingWheel::readAndResetDelta() { return readAndResetDelta(0_rad); }
 
 Length TrackingWheel::readAndResetDelta(Angle deltaHeading) {
