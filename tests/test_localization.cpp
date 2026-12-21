@@ -240,6 +240,28 @@ TEST_CASE("MCL alias recovery reseed converges on wall-consistent readings") {
     CHECK(recovered.pose.distance(truth) < 10.0f);
 }
 
+TEST_CASE("MCL rejects distance reading with invalid object size") {
+    pros::Distance only(3);
+    only.setDistanceMm(static_cast<std::int32_t>(24.0 * 25.4));
+    only.setConfidence(55);
+    only.setObjectSize(10);
+
+    autumn::localization::FieldConfig field{};
+    autumn::localization::MCLConfig mclCfg{};
+    mclCfg.numParticles = 80;
+    mclCfg.minActiveSensors = 1;
+
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &only, .dx = 0.0f, .dy = 0.0f, .dtheta = 0.0f};
+
+    autumn::localization::MCL mcl;
+    mcl.configure(field, mclCfg, sensors);
+    mcl.reset({0.0f, 0.0f, 0.0f});
+    const auto meas = mcl.update();
+    CHECK_FALSE(meas.valid);
+    CHECK(meas.activeSensors == 0);
+}
+
 TEST_CASE("plannedBeamReset aligns X against west wall") {
     const auto corrected = autumn::localization::plannedBeamReset({}, Pose{-68.0, 0.0, 0.0}, inches(7.0), -1, true);
     REQUIRE(corrected.has_value());
