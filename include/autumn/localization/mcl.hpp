@@ -40,6 +40,8 @@ struct SensorConfig {
         int minConfidence = 30; // 0-63, PROS confidence
         int minObjectSize = 50; // PROS object_size; reject below when size is reported
         int maxObjectSize = 401;
+        /** Full beam width in degrees; 0 uses center ray only. */
+        float fovDeg = 0.0f;
 };
 
 struct SensorMeasurementDebug {
@@ -91,6 +93,8 @@ struct MCLConfig { // TUNE
         // injected only when a scan resamples, with the accumulated turn capped at pi.
         float sideRougheningStdPerRad = 0.0f;
         float aliasRecoveryInitStdXY = 24.0f; // inches; large enough to spread particles field-wide on 144" fields
+        /** Ignore a new reading when it changes less than this vs the last used sample (inches, 0=off). */
+        float readingDebounceIn = 0.0f;
 };
 
 struct MCLMeasurement {
@@ -135,6 +139,8 @@ class MCL {
         float accumulatedTurnMag_ = 0.0f;
         float measurementShiftX_ = 0.0f;
         float measurementShiftY_ = 0.0f;
+        std::array<float, 4> lastUsedDistance_ {};
+        std::array<bool, 4> haveLastUsedDistance_ {};
 
         float raycastToField(float sx, float sy, float dirX, float dirY) const;
         float expectedDistance(const Particle& p, const SensorConfig& sensor) const;

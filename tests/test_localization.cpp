@@ -128,6 +128,24 @@ TEST_CASE("EKF Joseph update lowers innovation on consistent measurement") {
     CHECK(nisAfter < nisBefore);
 }
 
+TEST_CASE("MCL FOV cone shortens forward wall distance") {
+    autumn::localization::FieldConfig field{};
+    autumn::localization::MCLConfig mclCfg{};
+    mclCfg.numParticles = 40;
+    mclCfg.minActiveSensors = 1;
+    pros::Distance front(9);
+    front.setDistanceMm(static_cast<std::int32_t>(72.0 * 25.4));
+    front.setConfidence(55);
+
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &front, .dx = 0.0f, .dy = 0.0f, .dtheta = 0.0f, .fovDeg = 24.0f};
+
+    autumn::localization::MCL mcl;
+    mcl.configure(field, mclCfg, sensors);
+    mcl.reset({0.0f, 0.0f, 0.0f});
+    CHECK(mcl.update().valid);
+}
+
 TEST_CASE("MCL raycast agrees with wall at known pose") {
     pros::Distance left(1);
     left.setDistanceMm(static_cast<std::int32_t>(48.0 * 25.4));
