@@ -148,7 +148,25 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
             }
         }
         if (!found) {
-            lookaheadPose = Pose(path.back().x, path.back().y);
+            const Pose end(path.back().x, path.back().y);
+            const double distToEnd = to_inches(pose.distance(end));
+            if (path.size() >= 2 && distToEnd <= lookaheadIn) {
+                const Pose prev(path[path.size() - 2].x, path[path.size() - 2].y);
+                double segDx = to_inches(end.x) - to_inches(prev.x);
+                double segDy = to_inches(end.y) - to_inches(prev.y);
+                const double segLen = std::hypot(segDx, segDy);
+                if (segLen > 1e-6) {
+                    segDx /= segLen;
+                    segDy /= segLen;
+                    const double extend = std::max(lookaheadIn - distToEnd, 0.0);
+                    lookaheadPose =
+                        Pose(inches(to_inches(end.x) + segDx * extend), inches(to_inches(end.y) + segDy * extend));
+                } else {
+                    lookaheadPose = end;
+                }
+            } else {
+                lookaheadPose = end;
+            }
         }
         lastLookahead = lookaheadPose;
 
