@@ -446,6 +446,31 @@ TEST_CASE("stall exit ends a motion when the robot stops making progress") {
     CHECK(ticks < 200);
 }
 
+TEST_CASE("turnToHeading exits on dual angular bands when early exit is off") {
+    ClosedLoop rig(0.0, 25.0);
+    TurnToParams params;
+    params.earlyExitRange = 0_deg;
+    rig.settings.angularLargeSettleError = 6_deg;
+    rig.settings.angularSmallSettleError = 1_deg;
+    rig.settings.angularLargeSettleTime = 40_ms;
+    rig.settings.angularSmallSettleTime = 40_ms;
+    const std::uint32_t start = pros::millis();
+    turnToHeading(3_deg, 4000_ms, params, rig.settings);
+    CHECK(pros::millis() - start < 3500);
+    CHECK(rig.sim.headingDegrees() == autumn::test::absApprox(3.0, 4.0));
+}
+
+TEST_CASE("moveToPoint completes on dual lateral bands near the target") {
+    ClosedLoop rig(500.0, 35.0);
+    MoveToPointParams params;
+    rig.settings.lateralLargeSettleError = 4_in;
+    rig.settings.lateralSmallSettleError = 1_in;
+    rig.settings.lateralLargeSettleTime = 50_ms;
+    rig.settings.lateralSmallSettleTime = 50_ms;
+    moveToPoint(Pose(0.0, 14.0, 0.0), 4000_ms, params, rig.settings);
+    CHECK(rig.sim.y() == autumn::test::absApprox(14.0, 3.0));
+}
+
 TEST_CASE("swingToHeading holds the named side still and drives the other") {
     // SwingSide names the side that stays put. Driving both sides is a point
     // turn, and driving the named side would rotate about the wrong corner.
