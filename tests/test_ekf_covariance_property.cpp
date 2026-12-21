@@ -1,4 +1,4 @@
-﻿#include "doctest.h"
+#include "doctest.h"
 
 #include "autumn/localization/ekf.hpp"
 #include "autumn/localization/math.hpp"
