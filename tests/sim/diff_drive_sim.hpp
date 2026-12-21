@@ -1,10 +1,14 @@
 #pragma once
 
+#include "sim/field_raycast.hpp"
+
 #include "pros/imu.hpp"
+#include "pros/distance.hpp"
 #include "pros/motor_group.hpp"
 #include "pros/rotation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 
@@ -45,6 +49,19 @@ public:
         horizontal_ = wheel;
         horizontalDiameterIn_ = diameterIn;
         horizontalForwardOffsetIn_ = forwardOffsetIn;
+    }
+
+    void setFieldBounds(double minX, double maxX, double minY, double maxY) {
+        fieldMinX_ = minX;
+        fieldMaxX_ = maxX;
+        fieldMinY_ = minY;
+        fieldMaxY_ = maxY;
+    }
+
+    void bindDistanceSensor(SimDistanceMount mount) {
+        if (distanceCount_ < static_cast<int>(distances_.size())) {
+            distances_[static_cast<std::size_t>(distanceCount_++)] = mount;
+        }
     }
 
     void setPose(double xIn, double yIn, double headingDeg) {
@@ -148,6 +165,16 @@ private:
         if (horizontal_ != nullptr) {
             horizontal_->setCentidegrees(inchesToCentidegrees(horizontalTravel_, horizontalDiameterIn_));
         }
+        for (int i = 0; i < distanceCount_; ++i) {
+            publishSimDistanceReading(distances_[static_cast<std::size_t>(i)],
+                                      static_cast<float>(x_),
+                                      static_cast<float>(y_),
+                                      static_cast<float>(theta_),
+                                      static_cast<float>(fieldMinX_),
+                                      static_cast<float>(fieldMaxX_),
+                                      static_cast<float>(fieldMinY_),
+                                      static_cast<float>(fieldMaxY_));
+        }
     }
 
     pros::MotorGroup* left_ = nullptr;
@@ -159,6 +186,12 @@ private:
     double horizontalDiameterIn_ = 2.75;
     double verticalLateralOffsetIn_ = 0.0;
     double horizontalForwardOffsetIn_ = 0.0;
+    double fieldMinX_ = -72.0;
+    double fieldMaxX_ = 72.0;
+    double fieldMinY_ = -72.0;
+    double fieldMaxY_ = 72.0;
+    std::array<SimDistanceMount, 4> distances_ {};
+    int distanceCount_ = 0;
 
     double x_ = 0.0;
     double y_ = 0.0;
