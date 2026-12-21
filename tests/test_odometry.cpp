@@ -405,6 +405,33 @@ TEST_CASE("dual vertical wheels with offset spread do not translate on in-place 
     CHECK(to_degrees(pose.theta) == autumn::test::absApprox(90.0, 0.5));
 }
 
+TEST_CASE("preferWheelPairHeading rejects IMU glitch using pair deltas") {
+    pros::Imu imu(1);
+    pros::Rotation verticalA(2);
+    pros::Rotation verticalB(3);
+    TrackingWheel wheelA(&verticalA, 2.75_in, inches(-2.0));
+    TrackingWheel wheelB(&verticalB, 2.75_in, inches(2.0));
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &wheelA;
+    config.verticalWheel2 = &wheelB;
+    config.preferWheelPairHeading = true;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    verticalA.setCentidegrees(0);
+    verticalB.setCentidegrees(0);
+    odometry.update();
+    odometry.setPose(Pose{0.0, 0.0, 0.0});
+
+    imu.set_rotation(170.0);
+    verticalA.setCentidegrees(centidegreesForInches(-2.0 * (M_PI / 18.0), 2.75));
+    verticalB.setCentidegrees(centidegreesForInches(2.0 * (M_PI / 18.0), 2.75));
+    odometry.update();
+
+    CHECK(std::abs(to_degrees(odometry.getPose().theta)) < 15.0);
+}
+
 TEST_CASE("dual horizontal wheels average strafe travel") {
     pros::Imu imu(1);
     pros::Rotation horizontalA(2);
