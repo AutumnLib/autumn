@@ -11,7 +11,7 @@ TemplateConfig templateConfig;
 autumn::AutumnContext<TemplateConfig> autumnContext{templateConfig};
 autumn::Odometry odometry{autumn::Odometry::configFrom(templateConfig)};
 
-autumn::Chassis<TemplateConfig> chassis = autumn::Chassis<TemplateConfig>::Builder()
+autumn::ContextChassis<TemplateConfig> chassis = autumn::ContextChassis<TemplateConfig>::Builder()
                                                .context(autumnContext)
                                                .odometry(odometry)
                                                .leftMotors(templateConfig.leftMotors)

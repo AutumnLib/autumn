@@ -2,7 +2,7 @@
 #include "doctest.h"
 
 #include "autumn/chassis/chassis.hpp"
-#include "autumn/chassis/legacy_chassis.hpp"
+#include "autumn/chassis/context_chassis.hpp"
 #include "autumn/core/abstract_config.hpp"
 #include "autumn/core/context.hpp"
 #include "autumn/localization/odometry.hpp"
@@ -19,8 +19,8 @@ using autumn::test::DiffDriveSim;
 namespace {
 
 // Drives a DiffDriveSim and feeds an Odometry from the same sensors, so the
-// LegacyChassis poseGetter sees the plant the motors are moving.
-struct LegacyRig {
+// Chassis poseGetter sees the plant the motors are moving.
+struct ChassisRig {
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
     pros::Imu imu{3};
@@ -28,11 +28,11 @@ struct LegacyRig {
     DiffDriveSim sim;
     TrackingWheel verticalWheel{&vertical, 2.75_in, 0_in};
     Odometry odometry;
-    LegacyChassis chassis;
+    Chassis chassis;
 
-    LegacyRig()
+    ChassisRig()
         : odometry(makeConfig()),
-          chassis(LegacyDrivetrain{&left, &right, 10.5, 4.0, 2.0},
+          chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0},
                   ControllerSettings{10.0, 0.0, 0.03, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
                   ControllerSettings{3.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}, OdomSensorSet{}, odometry) {
         sim.tauSec = 0.03;
@@ -61,11 +61,11 @@ struct ScaleConfig : AbstractConfig {};
 
 } // namespace
 
-TEST_CASE("LegacyChassis drives to a point through the sim plant") {
+TEST_CASE("Chassis drives to a point through the sim plant") {
     pros::testing::resetClock();
     pros::testing::setDelayHook(nullptr);
     setMotionCancelled(false);
-    LegacyRig rig;
+    ChassisRig rig;
     pros::testing::setDelayHook([&](std::uint32_t milliseconds) { rig.tick(milliseconds); });
     rig.chassis.moveToPoint(Pose(0.0, 18.0, 0.0), 3000_ms, {}, false);
     pros::testing::setDelayHook(nullptr);
@@ -73,13 +73,13 @@ TEST_CASE("LegacyChassis drives to a point through the sim plant") {
     CHECK(std::abs(autumn::test::headingDiffDeg(rig.sim.headingDegrees(), 0.0)) < 15.0);
 }
 
-TEST_CASE("a blocking LegacyChassis motion runs after a previous cancel") {
+TEST_CASE("a blocking Chassis motion runs after a previous cancel") {
     // cancelMotion() leaves the global flag set. The blocking path never cleared
     // it, so the next call returned immediately without moving.
     pros::testing::resetClock();
     pros::testing::setDelayHook(nullptr);
     setMotionCancelled(false);
-    LegacyRig rig;
+    ChassisRig rig;
     rig.chassis.cancelMotion();
     pros::testing::setDelayHook([&](std::uint32_t milliseconds) { rig.tick(milliseconds); });
     const std::uint32_t started = pros::millis();
@@ -90,7 +90,7 @@ TEST_CASE("a blocking LegacyChassis motion runs after a previous cancel") {
     CHECK(rig.sim.y() > 15.0);
 }
 
-TEST_CASE("LegacyChassis converts its ControllerSettings slew into millivolts") {
+TEST_CASE("Chassis converts its ControllerSettings slew into millivolts") {
     // ControllerSettings::slew is a LemLib 0-127 quantity. Ignoring it let every
     // motion command full power on the first tick.
     pros::testing::resetClock();
@@ -101,7 +101,7 @@ TEST_CASE("LegacyChassis converts its ControllerSettings slew into millivolts") 
     sim.tauSec = 0.03;
     sim.bindDrive(&left, &right);
     Odometry odometry(OdomConfig{});
-    LegacyChassis chassis(LegacyDrivetrain{&left, &right, 10.5, 4.0, 2.0},
+    Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0},
                           ControllerSettings{50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
                           ControllerSettings{3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, OdomSensorSet{},
                           odometry);
@@ -119,7 +119,7 @@ TEST_CASE("LegacyChassis converts its ControllerSettings slew into millivolts") 
     CHECK(firstCommand < 500);
 }
 
-TEST_CASE("LegacyChassis honours the smallError settle window") {
+TEST_CASE("Chassis honours the smallError settle window") {
     // smallError/largeError and their timeouts were accepted and dropped. A wide
     // smallError lets the motion settle short of the target instead of driving to
     // the 1 in default window.
@@ -148,8 +148,8 @@ TEST_CASE("LegacyChassis honours the smallError settle window") {
         config.trackWidth = 10.5_in;
         Odometry odometry(config);
         odometry.update();
-        LegacyChassis chassis(
-            LegacyDrivetrain{&left, &right, 10.5, 4.0, 2.0},
+        Chassis chassis(
+            Drivetrain{&left, &right, 10.5, 4.0, 2.0},
             ControllerSettings{10.0, 0.0, 0.03, 0.0, testCase.smallError, 0.0, 0.0, 0.0, 0.0},
             ControllerSettings{3.0, 0.0, 0.2, 0.0, testCase.smallError, 0.0, 0.0, 0.0, 0.0}, OdomSensorSet{},
             odometry);
@@ -168,9 +168,9 @@ TEST_CASE("LegacyChassis honours the smallError settle window") {
     }
 }
 
-TEST_CASE("Chassis motion settings run in millivolts, not a normalized unit") {
-    // The struct default was switched to 1.0 while Chassis never set it, so every
-    // Chassis motion clamps to full power for the whole move.
+TEST_CASE("ContextChassis motion settings run in millivolts, not a normalized unit") {
+    // The struct default was switched to 1.0 while ContextChassis never set it, so every
+    // ContextChassis motion clamps to full power for the whole move.
     pros::testing::resetClock();
     setMotionCancelled(false);
     ScaleConfig config;
@@ -181,7 +181,7 @@ TEST_CASE("Chassis motion settings run in millivolts, not a normalized unit") {
     sim.tauSec = 0.03;
     sim.bindDrive(&left, &right);
     Odometry odometry(OdomConfig{});
-    Chassis<ScaleConfig> chassis(context, odometry, left, right);
+    ContextChassis<ScaleConfig> chassis(context, odometry, left, right);
 
     const MotionSettings settings = chassis.motionSettings();
     CHECK(settings.maxVoltage == 12000.0);

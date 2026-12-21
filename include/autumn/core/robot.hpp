@@ -1,6 +1,6 @@
 #pragma once
 
-#include "autumn/chassis/chassis.hpp"
+#include "autumn/chassis/context_chassis.hpp"
 #include "autumn/core/abstract_autonomous.hpp"
 #include "autumn/core/abstract_config.hpp"
 #include "autumn/core/abstract_driver.hpp"
@@ -27,7 +27,7 @@ public:
     static_assert(std::is_base_of_v<AbstractDriver<Config>, Driver>, "Driver must extend autumn::AbstractDriver<Config>");
 
     Autumn(Config& config, AutumnContext<Config>& context, Autonomous& autonomous, Driver& driver,
-           Chassis<Config>& chassis, Odometry& odometry, AutonSelector& autonSelector)
+           ContextChassis<Config>& chassis, Odometry& odometry, AutonSelector& autonSelector)
         : config_(config),
           context_(context),
           autonomous_(autonomous),
@@ -117,7 +117,7 @@ private:
     AutumnContext<Config>& context_;
     Autonomous& autonomous_;
     Driver& driver_;
-    Chassis<Config>& chassis_;
+    ContextChassis<Config>& chassis_;
     Odometry& odometry_;
     AutonSelector& autonSelector_;
     std::vector<std::unique_ptr<pros::Task>> driverTasks_;
