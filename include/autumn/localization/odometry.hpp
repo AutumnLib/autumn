@@ -29,6 +29,8 @@ struct OdomConfig {
     pros::MotorGroup* leftMotors = nullptr;
     pros::MotorGroup* rightMotors = nullptr;
     Time updatePeriod = 10_ms;
+    /** When true and dual tracking wheels exist, pair-derived heading replaces IMU delta. */
+    bool preferWheelPairHeading = false;
 };
 
 class Odometry {
@@ -88,6 +90,10 @@ public:
         }
         Builder& updatePeriod(Time period) {
             config_.updatePeriod = period;
+            return *this;
+        }
+        Builder& preferWheelPairHeading(bool enabled) {
+            config_.preferWheelPairHeading = enabled;
             return *this;
         }
 

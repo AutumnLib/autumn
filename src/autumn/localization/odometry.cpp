@@ -258,14 +258,19 @@ void Odometry::update() {
     mutex_.give();
 
     const bool hasImu = imu_ != nullptr;
+    const bool hasHorizPair =
+        config_.horizontalWheel != nullptr && config_.horizontalWheel2 != nullptr;
+    const bool hasVertPair = config_.verticalWheel != nullptr && config_.verticalWheel2 != nullptr;
     Angle imuTheta = prevTheta;
     Angle deltaHeading{0_rad};
+    Angle imuDeltaHeading{0_rad};
     if (hasImu) {
         imuTheta = imu_->getRotation();
         // The V5 inertial reports 0..360, so a robot crossing zero computes a
         // ~-350 deg step from 355 to 5. Wrap the difference into +-180 so the
         // chord factor stays near 1 and the pose keeps its translation.
-        deltaHeading = wrapAngle(imuTheta - prevTheta);
+        imuDeltaHeading = wrapAngle(imuTheta - prevTheta);
+        deltaHeading = imuDeltaHeading;
     }
 
     Length deltaLeft{0_in};
@@ -291,10 +296,9 @@ void Odometry::update() {
         hasPrevDrive_ = true;
     }
 
-    if (!hasImu) {
-        const bool hasHorizPair =
-            config_.horizontalWheel != nullptr && config_.horizontalWheel2 != nullptr;
-        const bool hasVertPair = config_.verticalWheel != nullptr && config_.verticalWheel2 != nullptr;
+    if (config_.preferWheelPairHeading && (hasHorizPair || hasVertPair)) {
+        deltaHeading = headingDeltaFromWheelPairs();
+    } else if (!hasImu) {
         if (hasHorizPair || hasVertPair) {
             deltaHeading = headingDeltaFromWheelPairs();
         } else if (haveDrive && config_.verticalWheel == nullptr && config_.verticalWheel2 == nullptr) {
@@ -315,7 +319,8 @@ void Odometry::update() {
 
     Length strafe = readStrafeDelta(deltaHeading);
 
-    if (hasImu && std::abs(to_degrees(deltaHeading)) > 170.0) {
+    if (hasImu && !config_.preferWheelPairHeading && !hasHorizPair && !hasVertPair &&
+        std::abs(to_degrees(imuDeltaHeading)) > 170.0) {
         // Reject an impossible IMU step; fall back to drivetrain heading if available.
         deltaHeading = 0_rad;
         if (haveDrive && hasPrevDrive_) {
