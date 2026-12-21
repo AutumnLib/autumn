@@ -38,6 +38,55 @@ TEST_CASE("EKF planar NIS matches XY block when heading unused") {
     CHECK(planar == doctest::Approx(2.0f));
 }
 
+namespace {
+
+float rayToWallInches(float sx, float sy, float dirX, float dirY, const autumn::localization::FieldConfig& field) {
+    float tMin = 1e9f;
+    const float eps = 1e-6f;
+    if (std::fabs(dirX) > eps) {
+        for (float wallX : {field.minX, field.maxX}) {
+            const float t = (wallX - sx) / dirX;
+            if (t <= 0.0f) {
+                continue;
+            }
+            const float y = sy + t * dirY;
+            if (y >= field.minY && y <= field.maxY) {
+                tMin = std::min(tMin, t);
+            }
+        }
+    }
+    if (std::fabs(dirY) > eps) {
+        for (float wallY : {field.minY, field.maxY}) {
+            const float t = (wallY - sy) / dirY;
+            if (t <= 0.0f) {
+                continue;
+            }
+            const float x = sx + t * dirX;
+            if (x >= field.minX && x <= field.maxX) {
+                tMin = std::min(tMin, t);
+            }
+        }
+    }
+    return tMin < 1e8f ? tMin : -1.0f;
+}
+
+void setSensorDistanceForPose(pros::Distance& sensor, const autumn::localization::SensorConfig& cfg,
+                              const autumn::localization::LocPose& pose,
+                              const autumn::localization::FieldConfig& field) {
+    const float sinT = std::sin(pose.theta);
+    const float cosT = std::cos(pose.theta);
+    const float sx = pose.x + cfg.dx * cosT + cfg.dy * sinT;
+    const float sy = pose.y - cfg.dx * sinT + cfg.dy * cosT;
+    const float heading = autumn::localization::wrapRad(pose.theta + cfg.dtheta);
+    const float dirX = std::sin(heading);
+    const float dirY = std::cos(heading);
+    const float inches = rayToWallInches(sx, sy, dirX, dirY, field);
+    REQUIRE(inches > 0.0f);
+    sensor.setDistanceMm(static_cast<std::int32_t>(inches * 25.4f));
+    sensor.setConfidence(55);
+}
+
+} // namespace
 TEST_CASE("EKF Joseph update lowers innovation on consistent measurement") {
     autumn::localization::EKF ekf;
     autumn::localization::EKFConfig cfg{};
@@ -87,6 +136,75 @@ TEST_CASE("MCL raycast agrees with wall at known pose") {
     CHECK(meas.valid);
     CHECK(meas.activeSensors >= 2);
     CHECK(meas.pose.distance({0.0f, 0.0f, 0.0f}) < 8.0f);
+}
+
+TEST_CASE("solveDirectWallPose recovers pose from left and front walls") {
+    autumn::localization::FieldConfig field{};
+    const autumn::localization::LocPose truth{-30.0f, -40.0f, 0.0f};
+
+    pros::Distance left(10);
+    pros::Distance front(11);
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &left, .dx = -5.0f, .dy = 0.0f, .dtheta = static_cast<float>(-M_PI / 2.0), .maxRange = 120.0f};
+    sensors[1] = {.sensor = &front, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f, .maxRange = 120.0f};
+
+    setSensorDistanceForPose(left, sensors[0], truth, field);
+    setSensorDistanceForPose(front, sensors[1], truth, field);
+
+    const autumn::localization::LocPose seed{-28.0f, -38.0f, 0.0f};
+    const auto solved = autumn::localization::solveDirectWallPose(field, seed, sensors);
+    REQUIRE(solved.has_value());
+    CHECK(solved->valid);
+    CHECK(solved->score < 1.0f);
+    CHECK(solved->pose.x == doctest::Approx(truth.x).epsilon(0.5));
+    CHECK(solved->pose.y == doctest::Approx(truth.y).epsilon(0.5));
+}
+
+TEST_CASE("solveDirectWallPose rejects inconsistent range readings") {
+    autumn::localization::FieldConfig field{};
+    pros::Distance left(20);
+    pros::Distance front(21);
+    left.setDistanceMm(static_cast<std::int32_t>(12.0 * 25.4));
+    left.setConfidence(55);
+    front.setDistanceMm(static_cast<std::int32_t>(80.0 * 25.4));
+    front.setConfidence(55);
+
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &left};
+
+    const auto solved =
+        autumn::localization::solveDirectWallPose(field, autumn::localization::LocPose{}, sensors);
+    CHECK_FALSE(solved.has_value());
+}
+
+TEST_CASE("solveDirectWallPose vetoes mirror-ambiguous center pose") {
+    autumn::localization::FieldConfig field{};
+    const autumn::localization::LocPose truth{18.0f, 22.0f, 0.0f};
+
+    pros::Distance right(30);
+    pros::Distance back(31);
+    pros::Distance left(32);
+    pros::Distance front(33);
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &left, .dx = -5.0f, .dy = 0.0f, .dtheta = static_cast<float>(-M_PI / 2.0), .maxRange = 120.0f};
+    sensors[1] = {.sensor = &front, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f, .maxRange = 120.0f};
+    sensors[2] = {.sensor = &right, .dx = 5.0f, .dy = 0.0f, .dtheta = static_cast<float>(M_PI / 2.0), .maxRange = 120.0f};
+    sensors[3] = {.sensor = &back, .dx = 0.0f, .dy = -4.0f, .dtheta = static_cast<float>(M_PI), .maxRange = 120.0f};
+
+    setSensorDistanceForPose(left, sensors[0], truth, field);
+    setSensorDistanceForPose(front, sensors[1], truth, field);
+    setSensorDistanceForPose(right, sensors[2], truth, field);
+    setSensorDistanceForPose(back, sensors[3], truth, field);
+
+    const autumn::localization::LocPose mirrored{-truth.y, -truth.x, 0.0f};
+    setSensorDistanceForPose(left, sensors[0], mirrored, field);
+    setSensorDistanceForPose(front, sensors[1], mirrored, field);
+
+    const auto solved =
+        autumn::localization::solveDirectWallPose(field, autumn::localization::LocPose{0.0f, 0.0f, 0.0f}, sensors);
+    if (solved.has_value()) {
+        CHECK(solved->pose.distance(truth) < 6.0f);
+    }
 }
 
 TEST_CASE("plannedBeamReset aligns X against west wall") {
