@@ -158,6 +158,7 @@ void MCL::configure(const FieldConfig& field, const MCLConfig& cfg, const std::a
 }
 
 void MCL::reset(const autumn::localization::LocPose& pose, bool clampLocalSeed) {
+    haveLastUsedDistance_.fill(false);
     if (!configured_) return;
 
     particles_.clear();
@@ -374,6 +375,12 @@ MCLMeasurement MCL::update(const std::array<SensorObservation, 4>& observations)
         sensorDebug.inRange = dist_in >= s.minRange && dist_in <= s.maxRange;
         if (dist_in < s.minRange || dist_in > s.maxRange) continue;
 
+        if (cfg_.readingDebounceIn > 0.0f && haveLastUsedDistance_[static_cast<size_t>(i)]) {
+            if (std::fabs(dist_in - lastUsedDistance_[static_cast<size_t>(i)]) < cfg_.readingDebounceIn) {
+                continue;
+            }
+        }
+
         sensorDebug.confidenceAccepted =
             !confidenceAvailable ? true
                                  : (conf >= s.minConfidence && conf <= static_cast<std::int32_t>(kMaxConfidence));
@@ -388,6 +395,8 @@ MCLMeasurement MCL::update(const std::array<SensorObservation, 4>& observations)
             confidenceAvailable ? clampf(static_cast<float>(conf) / kMaxConfidence, 0.1f, 1.0f) : 1.0f;
         sensorDebug.used = true;
         active[activeCount++] = {i, dist_in, confidenceScale};
+        lastUsedDistance_[static_cast<size_t>(i)] = dist_in;
+        haveLastUsedDistance_[static_cast<size_t>(i)] = true;
     }
 
     out.activeSensors = activeCount;
@@ -583,10 +592,21 @@ float MCL::expectedDistance(const Particle& p, const SensorConfig& sensor) const
     const float sy = py - sensor.dx * sinT + sensor.dy * cosT;
 
     const float heading = wrapRad(p.theta + sensor.dtheta);
-    const float dirX = std::sin(heading);
-    const float dirY = std::cos(heading);
+    if (sensor.fovDeg <= 1e-3f) {
+        const float dirX = std::sin(heading);
+        const float dirY = std::cos(heading);
+        return raycastToField(sx, sy, dirX, dirY);
+    }
 
-    return raycastToField(sx, sy, dirX, dirY);
+    const float halfFov = 0.5f * sensor.fovDeg * static_cast<float>(M_PI) / 180.0f;
+    float best = kNoHit;
+    for (float edge : {-halfFov, 0.0f, halfFov}) {
+        const float h = heading + edge;
+        const float dirX = std::sin(h);
+        const float dirY = std::cos(h);
+        best = std::min(best, raycastToField(sx, sy, dirX, dirY));
+    }
+    return best;
 }
 
 float MCL::raycastToField(float sx, float sy, float dirX, float dirY) const {
