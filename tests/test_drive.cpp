@@ -1,7 +1,7 @@
 #include "support.hpp"
 #include "doctest.h"
 
-#include "autumn/chassis/chassis.hpp"
+#include "autumn/chassis/context_chassis.hpp"
 #include "autumn/chassis/drive_curve.hpp"
 #include "autumn/core/abstract_config.hpp"
 #include "autumn/core/context.hpp"
@@ -25,7 +25,7 @@ struct DriveRig {
     pros::MotorGroup right{2};
     pros::Imu imu{3};
     Odometry odometry;
-    Chassis<DriveConfig> chassis;
+    ContextChassis<DriveConfig> chassis;
 
     DriveRig()
         : odometry(OdomConfig{}),
@@ -99,14 +99,14 @@ TEST_CASE("tankDrive of a full-scale command reaches the motor in millivolts") {
     CHECK(right.commandedVoltage() == -12000);
 }
 
-TEST_CASE("Chassis builder rejects a missing dependency and accepts a complete one") {
+TEST_CASE("ContextChassis builder rejects a missing dependency and accepts a complete one") {
     DriveConfig config;
     AutumnContext<DriveConfig> context(config);
     Odometry odometry(OdomConfig{});
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
 
-    using ChassisType = Chassis<DriveConfig>;
+    using ChassisType = ContextChassis<DriveConfig>;
     CHECK_THROWS_AS(ChassisType::Builder{}.odometry(odometry).leftMotors(left).rightMotors(right).build(),
                     std::logic_error);
     CHECK_NOTHROW(ChassisType::Builder{}

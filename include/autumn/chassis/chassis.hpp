@@ -1,9 +1,7 @@
 #pragma once
 
 #include "autumn/chassis/drive_curve.hpp"
-#include "autumn/control/feedforward.hpp"
 #include "autumn/control/pid.hpp"
-#include "autumn/core/context.hpp"
 #include "autumn/localization/odometry.hpp"
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_common.hpp"
@@ -11,91 +9,70 @@
 #include "autumn/motion/move_to_point.hpp"
 #include "autumn/motion/move_to_pose.hpp"
 #include "autumn/motion/turn_to.hpp"
-#include "autumn/util/asset.hpp"
 
 #include "pros/motor_group.hpp"
-
-#include <cstdint>
-#include <functional>
-#include <stdexcept>
-#include <string>
+#include "pros/rtos.hpp"
 
 namespace autumn {
 
-template <typename Config>
+// Plain-struct chassis. AutumnContext is not required.
+struct Drivetrain {
+    pros::MotorGroup* left = nullptr;
+    pros::MotorGroup* right = nullptr;
+    double trackWidthIn = 10.5;
+    double wheelDiameterIn = 4.0;
+    double horizontalDrift = 2.0;
+};
+
+struct ControllerSettings {
+    double kP = 0.0;
+    double kI = 0.0;
+    double kD = 0.0;
+    double windupRange = 0.0;
+    double smallError = 0.0;
+    double smallErrorTimeoutMs = 0.0;
+    double largeError = 0.0;
+    double largeErrorTimeoutMs = 0.0;
+    double slew = 0.0;
+};
+
+struct OdomSensorSet {
+    TrackingWheel* vertical1 = nullptr;
+    TrackingWheel* vertical2 = nullptr;
+    TrackingWheel* horizontal1 = nullptr;
+    TrackingWheel* horizontal2 = nullptr;
+    pros::Imu* imu = nullptr;
+};
+
 class Chassis {
 public:
-    Chassis(AutumnContext<Config>& context, Odometry& odometry, pros::MotorGroup& left, pros::MotorGroup& right,
-            ExpoDriveCurve throttleCurve = ExpoDriveCurve(), ExpoDriveCurve steerCurve = ExpoDriveCurve())
-        : context_(context),
+    /** Builds OdomConfig from LemLib-shaped sensor wiring (v1/v2, h1/h2). */
+    static OdomConfig odomConfigFrom(const Drivetrain& drivetrain, const OdomSensorSet& sensors) {
+        return OdomConfig{
+            .trackWidth = inches(drivetrain.trackWidthIn),
+            .wheelDiameter = inches(drivetrain.wheelDiameterIn),
+            .verticalWheel = sensors.vertical1,
+            .verticalWheel2 = sensors.vertical2,
+            .horizontalWheel = sensors.horizontal1,
+            .horizontalWheel2 = sensors.horizontal2,
+            .imu = sensors.imu,
+            .leftMotors = drivetrain.left,
+            .rightMotors = drivetrain.right,
+        };
+    }
+
+    Chassis(Drivetrain drivetrain, ControllerSettings lateral, ControllerSettings angular,
+                  OdomSensorSet sensors, Odometry& odometry, ExpoDriveCurve throttle = ExpoDriveCurve(),
+                  ExpoDriveCurve steer = ExpoDriveCurve())
+        : drivetrain_(drivetrain),
           odometry_(odometry),
-          left_(left),
-          right_(right),
-          throttleCurve_(throttleCurve),
-          steerCurve_(steerCurve),
-          lateralPid_(context.config().pidDefaults.lateral),
-          angularPid_(context.config().pidDefaults.angular),
-          leftVelocityPid_(2.0, 0.0, 0.0),
-          rightVelocityPid_(2.0, 0.0, 0.0),
-          driveFeedforward_(0.5, 0.0, 2.0) {}
-
-    class Builder {
-    public:
-        Builder& context(AutumnContext<Config>& ctx) {
-            context_ = &ctx;
-            return *this;
-        }
-        Builder& odometry(Odometry& odom) {
-            odometry_ = &odom;
-            return *this;
-        }
-        Builder& leftMotors(pros::MotorGroup& motors) {
-            left_ = &motors;
-            return *this;
-        }
-        Builder& rightMotors(pros::MotorGroup& motors) {
-            right_ = &motors;
-            return *this;
-        }
-        Builder& throttleCurve(ExpoDriveCurve curve) {
-            throttleCurve_ = curve;
-            return *this;
-        }
-        Builder& steerCurve(ExpoDriveCurve curve) {
-            steerCurve_ = curve;
-            return *this;
-        }
-
-        Chassis build() const {
-            std::string missing;
-            if (context_ == nullptr) {
-                missing += " context";
-            }
-            if (odometry_ == nullptr) {
-                missing += " odometry";
-            }
-            if (left_ == nullptr) {
-                missing += " leftMotors";
-            }
-            if (right_ == nullptr) {
-                missing += " rightMotors";
-            }
-            if (!missing.empty()) {
-                throw std::logic_error("Chassis::Builder::build(): missing required setter(s):" + missing);
-            }
-            return Chassis(*context_, *odometry_, *left_, *right_, throttleCurve_, steerCurve_);
-        }
-
-    private:
-        AutumnContext<Config>* context_ = nullptr;
-        Odometry* odometry_ = nullptr;
-        pros::MotorGroup* left_ = nullptr;
-        pros::MotorGroup* right_ = nullptr;
-        ExpoDriveCurve throttleCurve_{};
-        ExpoDriveCurve steerCurve_{};
-    };
-
-    void calibrate() { odometry_.calibrateImu(); }
+          throttle_(throttle),
+          steer_(steer),
+          lateralSettings_(lateral),
+          angularSettings_(angular),
+          lateralPid_(lateral.kP, lateral.kI, lateral.kD, lateral.windupRange, true),
+          angularPid_(angular.kP, angular.kI, angular.kD, angular.windupRange, true),
+          sensors_(sensors) {}
 
     Pose getPose() const { return odometry_.getPose(); }
     void setPose(const Pose& pose) { odometry_.setPose(pose); }
@@ -103,105 +80,14 @@ public:
         setPose(Pose(xInches, yInches, headingDegrees));
     }
 
-    void arcade(double forward, double turn) {
-        arcadeDrive(left_, right_, throttleCurve_.curve(forward), steerCurve_.curve(turn));
-    }
-
-    void curvature(double forward, double turn) {
-        const double f = throttleCurve_.curve(forward);
-        const double t = steerCurve_.curve(turn);
-        double leftOut = 0.0;
-        double rightOut = 0.0;
-        if (std::abs(f) < 1e-3) {
-            leftOut = t;
-            rightOut = -t;
-        } else {
-            leftOut = f + std::abs(f) * t / 127.0;
-            rightOut = f - std::abs(f) * t / 127.0;
-        }
-        driveScaled(left_, right_, (leftOut + rightOut) / 2.0, (leftOut - rightOut) / 2.0, 127.0);
-    }
-
-    MotionSettings motionSettings() {
-        MotionSettings out;
-        out.poseGetter = [this] { return getPose(); };
-        out.leftMotors = &left_;
-        out.rightMotors = &right_;
-        out.trackWidth = context_.drivetrain().trackWidth();
-        out.lateralPid = &lateralPid_;
-        out.angularPid = &angularPid_;
-        out.leftVelocityPid = &leftVelocityPid_;
-        out.rightVelocityPid = &rightVelocityPid_;
-        out.driveFeedforward = &driveFeedforward_;
-        // Motions run in millivolts; set it explicitly so the struct default can
-        // never drift out from under this facade again.
-        out.maxVoltage = 12000.0;
-        return out;
-    }
-
-    void moveToPoint(Pose target, Time timeout, MoveToPointParams params = {}) {
-        motion_handler::move([=, this] { autumn::moveToPoint(target, timeout, params, motionSettings()); });
-    }
-
-    void moveToPoint(double xInches, double yInches, std::uint32_t timeoutMs, MoveToPointParams params = {}) {
-        moveToPoint(Pose(xInches, yInches), milliseconds(timeoutMs), params);
-    }
-
-    void moveToPose(Pose target, Time timeout, MoveToPoseParams params = {}) {
-        motion_handler::move([=, this] { autumn::moveToPose(target, timeout, params, motionSettings()); });
-    }
-
-    void moveToPose(double xInches, double yInches, double headingDegrees, std::uint32_t timeoutMs,
-                    MoveToPoseParams params = {}) {
-        moveToPose(Pose(xInches, yInches, headingDegrees), milliseconds(timeoutMs), params);
-    }
-
-    void turnToHeading(Angle target, Time timeout, TurnToParams params = {}) {
-        motion_handler::move([=, this] { autumn::turnToHeading(target, timeout, params, motionSettings()); });
-    }
-
-    void turnToHeading(double headingDegrees, std::uint32_t timeoutMs, TurnToParams params = {}) {
-        turnToHeading(degrees(headingDegrees), milliseconds(timeoutMs), params);
-    }
-
-    void turnToPoint(Pose target, Time timeout, TurnToParams params = {}) {
-        motion_handler::move([=, this] { autumn::turnToPoint(target, timeout, params, motionSettings()); });
-    }
-
-    void turnToPoint(double xInches, double yInches, std::uint32_t timeoutMs, TurnToParams params = {}) {
-        turnToPoint(Pose(xInches, yInches), milliseconds(timeoutMs), params);
-    }
-
-    void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reversed = false,
-                FollowParams params = {}) {
-        motion_handler::move(
-            [=, this] { autumn::follow(pathAsset, lookahead, timeout, reversed, params, motionSettings()); });
-    }
-
-    void follow(const asset& pathAsset, double lookaheadInches, std::uint32_t timeoutMs, bool reversed = false,
-                FollowParams params = {}) {
-        follow(pathAsset, inches(lookaheadInches), milliseconds(timeoutMs), reversed, params);
-    }
-
+    bool isInMotion() const { return motion_handler::isMoving(); }
+    void cancelMotion() { motion_handler::cancel(); }
+    void cancelAllMotions() { motion_handler::cancel(); }
     void waitUntilDone() {
         while (motion_handler::isMoving()) {
             pros::delay(5);
         }
     }
-
-    void waitUntilPoint(Pose target, Length radius) {
-        motion_handler::waitUntilPoint(target, radius, [this] { return getPose(); });
-    }
-
-    void waitUntilPoint(double xInches, double yInches, double radiusInches) {
-        waitUntilPoint(Pose(xInches, yInches), inches(radiusInches));
-    }
-
-    void waitUntilDistance(Length distance) {
-        motion_handler::waitUntilDistance(distance, [this] { return getPose(); });
-    }
-
-    void waitUntilDistance(double distanceInches) { waitUntilDistance(inches(distanceInches)); }
 
     void waitUntilTraveled(Length distance) { motion_handler::waitUntilTraveled(distance); }
 
@@ -211,20 +97,115 @@ public:
 
     void waitUntilTurned(double degreesAmount) { waitUntilTurned(degrees(degreesAmount)); }
 
-    void cancel() { motion_handler::cancel(); }
+    PID& lateralPid() { return lateralPid_; }
+    PID& angularPid() { return angularPid_; }
+
+    void moveToPoint(Pose target, Time timeout, MoveToPointParams params = {}, bool async = true) {
+        auto run = [=, this] { autumn::moveToPoint(target, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void moveToPose(Pose target, Time timeout, MoveToPoseParams params = {}, bool async = true) {
+        // LemLib: a zero drift in the params means "use the drivetrain value", so
+        // only fill it in when the caller left it unset.
+        if (params.horizontalDrift == 0.0) {
+            params.horizontalDrift = drivetrain_.horizontalDrift;
+        }
+        auto run = [=, this] { autumn::moveToPose(target, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void turnToHeading(Angle target, Time timeout, TurnToParams params = {}, bool async = true) {
+        auto run = [=, this] { autumn::turnToHeading(target, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void turnToPoint(Pose target, Time timeout, TurnToParams params = {}, bool async = true) {
+        auto run = [=, this] { autumn::turnToPoint(target, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void swingToHeading(Angle target, SwingSide side, Time timeout, TurnToParams params = {}, bool async = true) {
+        auto run = [=, this] { autumn::swingToHeading(target, side, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void swingToPoint(Pose target, SwingSide side, Time timeout, TurnToParams params = {}, bool async = true) {
+        auto run = [=, this] { autumn::swingToPoint(target, side, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void follow(const asset& path, Length lookahead, Time timeout, bool reversed = false, FollowParams params = {},
+                bool async = true) {
+        auto run = [=, this] { autumn::follow(path, lookahead, timeout, reversed, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    // The MotionSettings this facade hands to each motion. Public so a caller can
+    // inspect or extend the wiring without duplicating it.
+    MotionSettings settings() {
+        MotionSettings out;
+        out.poseGetter = [this] { return getPose(); };
+        out.leftMotors = drivetrain_.left;
+        out.rightMotors = drivetrain_.right;
+        out.trackWidth = inches(drivetrain_.trackWidthIn);
+        out.lateralPid = &lateralPid_;
+        out.angularPid = &angularPid_;
+        out.maxVoltage = 12000.0;
+        out.lateralSlew = slewFor(lateralSettings_);
+        out.angularSlew = slewFor(angularSettings_);
+        if (lateralSettings_.smallError > 0.0) {
+            out.lateralSettleError = inches(lateralSettings_.smallError);
+            out.lateralSmallSettleError = inches(lateralSettings_.smallError);
+            out.lateralSmallSettleTime = milliseconds(lateralSettings_.smallErrorTimeoutMs);
+        }
+        if (lateralSettings_.largeError > 0.0) {
+            out.lateralLargeSettleError = inches(lateralSettings_.largeError);
+            out.lateralLargeSettleTime = milliseconds(lateralSettings_.largeErrorTimeoutMs);
+        }
+        if (angularSettings_.smallError > 0.0) {
+            out.angularSettleError = degrees(angularSettings_.smallError);
+            out.angularSmallSettleError = degrees(angularSettings_.smallError);
+            out.angularSmallSettleTime = milliseconds(angularSettings_.smallErrorTimeoutMs);
+        }
+        if (angularSettings_.largeError > 0.0) {
+            out.angularLargeSettleError = degrees(angularSettings_.largeError);
+            out.angularLargeSettleTime = milliseconds(angularSettings_.largeErrorTimeoutMs);
+        }
+        return out;
+    }
 
 private:
-    AutumnContext<Config>& context_;
+    // LemLib expresses slew on the 0-127 command scale; motions run in millivolts.
+    // A zero slew in LemLib means "unlimited", which is what 1e9 enforces here.
+    static double slewFor(const ControllerSettings& controller) {
+        if (controller.slew <= 0.0) {
+            return 1.0e9;
+        }
+        return controller.slew / 127.0 * 12000.0;
+    }
+
+    void runOrDispatch(std::function<void()> run, bool async) {
+        if (async) {
+            motion_handler::move(std::move(run));
+            return;
+        }
+        // A blocking motion owns the caller's task, so it must clear any cancel
+        // left over from a previous motion and must not depend on the handler's
+        // task state. motionCancelled() is still honored inside the motion loop.
+        setMotionCancelled(false);
+        run();
+    }
+
+    Drivetrain drivetrain_;
     Odometry& odometry_;
-    pros::MotorGroup& left_;
-    pros::MotorGroup& right_;
-    ExpoDriveCurve throttleCurve_;
-    ExpoDriveCurve steerCurve_;
+    ExpoDriveCurve throttle_;
+    ExpoDriveCurve steer_;
+    ControllerSettings lateralSettings_;
+    ControllerSettings angularSettings_;
     PID lateralPid_;
     PID angularPid_;
-    PID leftVelocityPid_;
-    PID rightVelocityPid_;
-    Feedforward driveFeedforward_;
+    OdomSensorSet sensors_;
 };
 
 } // namespace autumn

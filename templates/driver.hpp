@@ -1,13 +1,13 @@
 #pragma once
 
-#include "autumn/chassis/chassis.hpp"
+#include "autumn/chassis/context_chassis.hpp"
 #include "autumn/core/abstract_driver.hpp"
 #include "autumn/core/context.hpp"
 #include "config.hpp"
 
 class TemplateDriver : public autumn::AbstractDriver<TemplateConfig> {
 public:
-    explicit TemplateDriver(autumn::AutumnContext<TemplateConfig>& context, autumn::Chassis<TemplateConfig>& chassis)
+    explicit TemplateDriver(autumn::AutumnContext<TemplateConfig>& context, autumn::ContextChassis<TemplateConfig>& chassis)
         : AbstractDriver(context), chassis_(chassis) {
         // Example secondary driver task: runs on its own pros::Task alongside
         // run(). Reads config() like the main loop. Replace the body with real
@@ -30,5 +30,5 @@ public:
     }
 
 private:
-    autumn::Chassis<TemplateConfig>& chassis_;
+    autumn::ContextChassis<TemplateConfig>& chassis_;
 };

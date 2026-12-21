@@ -1,6 +1,6 @@
 #pragma once
 
-#include "autumn/chassis/chassis.hpp"
+#include "autumn/chassis/context_chassis.hpp"
 #include "autumn/core/abstract_autonomous.hpp"
 #include "autumn/core/context.hpp"
 #include "autumn/util/asset.hpp"
@@ -10,7 +10,7 @@ extern asset example_txt;
 
 class TemplateAuto : public autumn::AbstractAutonomous<TemplateConfig> {
 public:
-    explicit TemplateAuto(autumn::AutumnContext<TemplateConfig>& context, autumn::Chassis<TemplateConfig>& chassis)
+    explicit TemplateAuto(autumn::AutumnContext<TemplateConfig>& context, autumn::ContextChassis<TemplateConfig>& chassis)
         : AbstractAutonomous(context), chassis_(chassis) {}
 
     autumn::AutonRouteList getRoutes() override {
@@ -54,5 +54,5 @@ private:
         chassis_.waitUntilDone();
     }
 
-    autumn::Chassis<TemplateConfig>& chassis_;
+    autumn::ContextChassis<TemplateConfig>& chassis_;
 };
