@@ -439,3 +439,93 @@ TEST_CASE("fusion trace CSV captures MCL rows when enabled") {
     CHECK(csv.find("=== END LOCALIZATION TRACE CSV ===") != std::string::npos);
     CHECK(autumn::localization::fusionTraceRowCount() == 0);
 }
+
+TEST_CASE("fusion softens a single odom seq gap without snapping EKF to odom") {
+    pros::testing::resetClock();
+
+    OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(odomCfg);
+    odom.reset(Pose{});
+
+    autumn::localization::LocalizationConfig locCfg{};
+    locCfg.fusion.ekfPeriodMs = 5;
+    locCfg.fusion.mclPeriodMs = 100;
+    locCfg.fusion.odomSeqGapResetThreshold = 2;
+
+    autumn::localization::Fusion fusion;
+    fusion.configure(locCfg, odom);
+    fusion.start();
+    for (int i = 0; i < 8; ++i) {
+        odom.update();
+        pros::delay(6);
+    }
+    fusion.resetFilters(Pose{18.0, 4.0, 0.0});
+    float ekfBefore = 0.0f;
+    for (int waited = 0; waited < 200; waited += 10) {
+        pros::delay(10);
+        ekfBefore = fusion.getDebug().ekfPose.x;
+        if (ekfBefore > 12.0f) {
+            break;
+        }
+    }
+    REQUIRE(ekfBefore > 12.0f);
+
+    odom.testingAdvanceSequence(1);
+    odom.update();
+    float ekfAfter = 0.0f;
+    for (int waited = 0; waited < 200; waited += 10) {
+        pros::delay(10);
+        ekfAfter = fusion.getDebug().ekfPose.x;
+        if (ekfAfter > 0.0f) {
+            break;
+        }
+    }
+    fusion.stop();
+
+    CHECK(ekfAfter > 8.0f);
+}
+
+TEST_CASE("fusion hard-resets EKF on seq gap when threshold is legacy one") {
+    pros::testing::resetClock();
+
+    OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(odomCfg);
+    odom.reset(Pose{});
+
+    autumn::localization::LocalizationConfig locCfg{};
+    locCfg.fusion.ekfPeriodMs = 5;
+    locCfg.fusion.mclPeriodMs = 100;
+    locCfg.fusion.odomSeqGapResetThreshold = 1;
+
+    autumn::localization::Fusion fusion;
+    fusion.configure(locCfg, odom);
+    fusion.start();
+    for (int i = 0; i < 8; ++i) {
+        odom.update();
+        pros::delay(6);
+    }
+    fusion.resetFilters(Pose{18.0, 4.0, 0.0});
+    float ekfBefore = 0.0f;
+    for (int waited = 0; waited < 200; waited += 10) {
+        pros::delay(10);
+        ekfBefore = fusion.getDebug().ekfPose.x;
+        if (ekfBefore > 12.0f) {
+            break;
+        }
+    }
+    REQUIRE(ekfBefore > 12.0f);
+
+    odom.testingAdvanceSequence(1);
+    odom.update();
+    float ekfAfter = ekfBefore;
+    for (int waited = 0; waited < 200; waited += 10) {
+        pros::delay(10);
+        ekfAfter = fusion.getDebug().ekfPose.x;
+        if (ekfAfter < ekfBefore - 8.0f) {
+            break;
+        }
+    }
+    fusion.stop();
+
+    CHECK(ekfAfter < 6.0f);
+}
