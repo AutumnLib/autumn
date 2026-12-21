@@ -2,12 +2,14 @@
 #include "doctest.h"
 
 #include "autumn/hardware/adi_encoder.hpp"
+#include "autumn/hardware/distance.hpp"
 #include "autumn/hardware/encoder.hpp"
 #include "autumn/hardware/imu.hpp"
 #include "autumn/hardware/motor_group.hpp"
 #include "autumn/localization/tracking_wheel.hpp"
 
 #include "pros/adi.hpp"
+#include "pros/distance.hpp"
 #include "pros/error.h"
 #include "pros/imu.hpp"
 #include "pros/motor_group.hpp"
@@ -100,4 +102,32 @@ TEST_CASE("IMU heading is clockwise degrees times the gyro scalar, and calibrati
     raw.setCalibrating(false);
     pros::testing::resetClock();
     CHECK(imu.calibrate(true) == 1);
+}
+
+TEST_CASE("V5Distance HAL holds last good reading on PROS_ERR") {
+    pros::Distance raw(11);
+    hardware::V5Distance sensor(&raw);
+
+    raw.setDistanceMm(static_cast<std::int32_t>(24.0 * 25.4));
+    raw.setConfidence(40);
+    const auto first = sensor.read();
+    REQUIRE(first.valid);
+    CHECK(to_inches(first.distance) == autumn::test::absApprox(24.0, 0.05));
+    CHECK(first.confidence == 40);
+
+    raw.setDistanceMm(PROS_ERR);
+    const auto held = sensor.read();
+    REQUIRE(held.valid);
+    CHECK(to_inches(held.distance) == autumn::test::absApprox(24.0, 0.05));
+    CHECK_FALSE(sensor.isConnected());
+}
+
+TEST_CASE("V5Distance HAL ignores sub-200mm confidence") {
+    pros::Distance raw(12);
+    hardware::V5Distance sensor(&raw);
+    raw.setDistanceMm(150);
+    raw.setConfidence(50);
+    const auto reading = sensor.read();
+    REQUIRE(reading.valid);
+    CHECK(reading.confidence == -1);
 }
