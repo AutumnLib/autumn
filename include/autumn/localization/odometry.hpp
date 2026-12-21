@@ -117,6 +117,9 @@ public:
     /** Replay every delta with sequence strictly greater than seq. */
     std::vector<OdomDelta> getOdomDeltasSince(std::uint32_t seq) const;
 
+    /** Newest-first deltas whose summed dt reaches maxAgeSec (partial last delta still included). */
+    std::vector<OdomDelta> getRecentOdomDeltas(float maxAgeSec) const;
+
     OdomSnapshot getOdomSnapshot() const;
 
     /**

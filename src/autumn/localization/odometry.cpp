@@ -89,6 +89,20 @@ std::vector<OdomDelta> Odometry::getOdomDeltasSince(std::uint32_t seq) const {
     return out;
 }
 
+std::vector<OdomDelta> Odometry::getRecentOdomDeltas(float maxAgeSec) const {
+    mutex_.take();
+    std::vector<OdomDelta> out;
+    float age = 0.0f;
+    out.reserve(deltaCount_);
+    for (std::size_t i = 0; i < deltaCount_ && age < maxAgeSec; ++i) {
+        const std::size_t idx = (deltaHead_ + kDeltaHistory - 1 - i) % kDeltaHistory;
+        out.push_back(deltaHistory_[idx]);
+        age += deltaHistory_[idx].dt;
+    }
+    mutex_.give();
+    return out;
+}
+
 OdomSnapshot Odometry::getOdomSnapshot() const {
     mutex_.take();
     OdomSnapshot snap{pose_, seq_};

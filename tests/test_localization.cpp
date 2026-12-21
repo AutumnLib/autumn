@@ -279,6 +279,52 @@ TEST_CASE("odometry records monotonic sequence deltas") {
     CHECK(deltas.front().seq < deltas.back().seq);
 }
 
+TEST_CASE("odometry getRecentOdomDeltas walks newest-first") {
+    OdomConfig cfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(cfg);
+    odom.reset(Pose{});
+    for (int i = 0; i < 5; ++i) {
+        odom.update();
+    }
+    const auto recent = odom.getRecentOdomDeltas(1.0f);
+    CHECK(recent.size() >= 2);
+    CHECK(recent.front().seq > recent.back().seq);
+}
+
+TEST_CASE("MCL measurement pose shift improves stale forward reading") {
+    // Reading matches pose 5 inches back on +Y (as if the robot moved forward since sample time).
+    pros::Distance front(3);
+    front.setDistanceMm(static_cast<std::int32_t>(73.0 * 25.4));
+    front.setConfidence(55);
+
+    pros::Distance side(4);
+    side.setDistanceMm(static_cast<std::int32_t>(48.0 * 25.4));
+    side.setConfidence(55);
+
+    autumn::localization::FieldConfig field{};
+    autumn::localization::MCLConfig mclCfg{};
+    mclCfg.numParticles = 150;
+    mclCfg.minActiveSensors = 2;
+
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &side, .dx = -5.0f, .dy = 0.0f, .dtheta = static_cast<float>(-M_PI / 2.0)};
+    sensors[1] = {.sensor = &front, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f};
+
+    autumn::localization::MCL mcl;
+    mcl.configure(field, mclCfg, sensors);
+    mcl.reset({0.0f, 0.0f, 0.0f});
+    mcl.setMeasurementPoseShift(0.0f, 0.0f);
+    const auto withoutShift = mcl.update();
+
+    mcl.reset({0.0f, 0.0f, 0.0f});
+    mcl.setMeasurementPoseShift(0.0f, -5.0f);
+    const auto withShift = mcl.update();
+
+    REQUIRE(withoutShift.valid);
+    REQUIRE(withShift.valid);
+    CHECK(withShift.confidence > withoutShift.confidence);
+}
+
 TEST_CASE("motion_handler toggles fusion suppress for async motions") {
     pros::testing::resetClock();
     setMotionCancelled(false);

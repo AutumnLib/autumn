@@ -567,13 +567,20 @@ MCLMeasurement MCL::update(const std::array<SensorObservation, 4>& observations)
     return out;
 }
 
+void MCL::setMeasurementPoseShift(float shiftX, float shiftY) {
+    measurementShiftX_ = shiftX;
+    measurementShiftY_ = shiftY;
+}
+
 float MCL::expectedDistance(const Particle& p, const SensorConfig& sensor) const {
     // Sensor position in global frame
+    const float px = p.x + measurementShiftX_;
+    const float py = p.y + measurementShiftY_;
     const float sinT = std::sin(p.theta);
     const float cosT = std::cos(p.theta);
 
-    const float sx = p.x + sensor.dx * cosT + sensor.dy * sinT;
-    const float sy = p.y - sensor.dx * sinT + sensor.dy * cosT;
+    const float sx = px + sensor.dx * cosT + sensor.dy * sinT;
+    const float sy = py - sensor.dx * sinT + sensor.dy * cosT;
 
     const float heading = wrapRad(p.theta + sensor.dtheta);
     const float dirX = std::sin(heading);

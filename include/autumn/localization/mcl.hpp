@@ -113,6 +113,10 @@ class MCL {
         void predict(const autumn::OdomDelta& delta);
         MCLMeasurement update();
         MCLMeasurement update(const std::array<SensorObservation, 4>& observations);
+
+        /** Field-frame offset applied to particle poses during likelihood (sample-time correction). */
+        void setMeasurementPoseShift(float shiftX, float shiftY);
+
     private:
         struct Particle {
                 float x = 0.0f;
@@ -129,6 +133,8 @@ class MCL {
         std::mt19937 rng_ {1658u};
         bool configured_ = false;
         float accumulatedTurnMag_ = 0.0f;
+        float measurementShiftX_ = 0.0f;
+        float measurementShiftY_ = 0.0f;
 
         float raycastToField(float sx, float sy, float dirX, float dirY) const;
         float expectedDistance(const Particle& p, const SensorConfig& sensor) const;
