@@ -12,6 +12,11 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#if defined(AUTUMN_FUSION_TRACE)
+#include <sstream>
+#include <string>
+#include <vector>
+#endif
 
 namespace autumn::localization {
 namespace {
@@ -124,6 +129,38 @@ std::atomic<bool> gMotionSuppressed{false};
 std::atomic<bool> gBoundaryPending{false};
 
 pros::Task* task = nullptr;
+
+#if defined(AUTUMN_FUSION_TRACE)
+namespace {
+
+struct FusionTraceRow {
+    std::uint32_t timeMs = 0;
+    float odomX = 0.0f;
+    float odomY = 0.0f;
+    float ekfX = 0.0f;
+    float ekfY = 0.0f;
+    float mclConf = 0.0f;
+    float nis = 0.0f;
+    int activeSensors = 0;
+    std::uint32_t rejectMask = 0;
+    bool correctionAccepted = false;
+};
+
+constexpr std::size_t kFusionTraceCapacity = 128;
+FusionTraceRow gFusionTraceRing[kFusionTraceCapacity];
+std::size_t gFusionTraceHead = 0;
+std::size_t gFusionTraceCount = 0;
+
+void recordFusionTraceRow(const FusionTraceRow& row) {
+    gFusionTraceRing[gFusionTraceHead] = row;
+    gFusionTraceHead = (gFusionTraceHead + 1) % kFusionTraceCapacity;
+    if (gFusionTraceCount < kFusionTraceCapacity) {
+        ++gFusionTraceCount;
+    }
+}
+
+} // namespace
+#endif
 
 void resetFiltersInternal(const LocPose& pose) {
     auto& s = state();
@@ -401,6 +438,22 @@ void fusionTask(void*) {
             s.debug.correctionRejectMask = rejectMask;
             s.debugMutex.give();
 
+#if defined(AUTUMN_FUSION_TRACE)
+            const Pose odomPose = s.odom->getPose();
+            recordFusionTraceRow(FusionTraceRow{
+                now,
+                static_cast<float>(to_inches(odomPose.x)),
+                static_cast<float>(to_inches(odomPose.y)),
+                s.ekf.state().x,
+                s.ekf.state().y,
+                meas.confidence,
+                nis,
+                rawMeas.activeSensors,
+                rejectMask,
+                correctionAccepted,
+            });
+#endif
+
             lastMclMs = now;
         }
 
@@ -502,5 +555,32 @@ FusionDebug Fusion::getDebug() const {
     s.debugMutex.give();
     return copy;
 }
+
+#if defined(AUTUMN_FUSION_TRACE)
+std::size_t fusionTraceRowCount() { return gFusionTraceCount; }
+
+void clearFusionTraceBuffer() {
+    gFusionTraceHead = 0;
+    gFusionTraceCount = 0;
+}
+
+std::string flushFusionTraceCsv() {
+    std::ostringstream oss;
+    oss << "=== LOCALIZATION TRACE CSV ===\n";
+    oss << "time_ms,odom_x,odom_y,ekf_x,ekf_y,mcl_conf,nis,active_sensors,reject_mask,correction_accepted\n";
+    const std::size_t n = gFusionTraceCount;
+    const std::size_t start =
+        n == 0 ? 0 : (gFusionTraceHead + kFusionTraceCapacity - n) % kFusionTraceCapacity;
+    for (std::size_t i = 0; i < n; ++i) {
+        const FusionTraceRow& r = gFusionTraceRing[(start + i) % kFusionTraceCapacity];
+        oss << r.timeMs << ',' << r.odomX << ',' << r.odomY << ',' << r.ekfX << ',' << r.ekfY << ',' << r.mclConf
+            << ',' << r.nis << ',' << r.activeSensors << ',' << r.rejectMask << ',' << (r.correctionAccepted ? 1 : 0)
+            << '\n';
+    }
+    oss << "=== END LOCALIZATION TRACE CSV ===\n";
+    clearFusionTraceBuffer();
+    return oss.str();
+}
+#endif
 
 } // namespace autumn::localization

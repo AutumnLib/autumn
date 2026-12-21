@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <string>
 
 using namespace autumn;
 
@@ -358,4 +359,55 @@ TEST_CASE("motion_handler toggles fusion suppress for async motions") {
     CHECK_FALSE(fusion.isMotionCorrectionSuppressed());
 
     motion_handler::setFusion(nullptr);
+}
+
+TEST_CASE("fusion trace CSV captures MCL rows when enabled") {
+    pros::testing::resetClock();
+
+    pros::Distance front(7);
+    front.setDistanceMm(static_cast<std::int32_t>(48.0 * 25.4));
+    front.setConfidence(55);
+    pros::Distance left(8);
+    left.setDistanceMm(static_cast<std::int32_t>(67.0 * 25.4));
+    left.setConfidence(55);
+
+    OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(odomCfg);
+    odom.reset(Pose{0.0, 20.0, 0.0});
+
+    autumn::localization::LocalizationConfig locCfg{};
+    locCfg.mcl.numParticles = 80;
+    locCfg.mcl.minActiveSensors = 2;
+    locCfg.fusion.mclPeriodMs = 15;
+    locCfg.fusion.ekfPeriodMs = 10;
+    locCfg.sensors[1] = autumn::localization::SensorConfig{.sensor = &front,
+                                                             .dx = 0.0f,
+                                                             .dy = 4.0f,
+                                                             .dtheta = 0.0f,
+                                                             .minConfidence = 20};
+    locCfg.sensors[0] = autumn::localization::SensorConfig{
+        .sensor = &left,
+        .dx = -5.0f,
+        .dy = 0.0f,
+        .dtheta = static_cast<float>(-M_PI / 2.0),
+        .minConfidence = 20};
+
+    autumn::localization::clearFusionTraceBuffer();
+    autumn::localization::Fusion fusion;
+    fusion.configure(locCfg, odom);
+    fusion.resetFilters(Pose{0.0, 20.0, 0.0});
+    fusion.start();
+    odom.start();
+    for (int i = 0; i < 25; ++i) {
+        pros::delay(10);
+    }
+    fusion.stop();
+    odom.stop();
+
+    REQUIRE(autumn::localization::fusionTraceRowCount() > 0);
+    const std::string csv = autumn::localization::flushFusionTraceCsv();
+    CHECK(csv.find("=== LOCALIZATION TRACE CSV ===") != std::string::npos);
+    CHECK(csv.find("time_ms,odom_x") != std::string::npos);
+    CHECK(csv.find("=== END LOCALIZATION TRACE CSV ===") != std::string::npos);
+    CHECK(autumn::localization::fusionTraceRowCount() == 0);
 }
