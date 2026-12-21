@@ -32,6 +32,8 @@ class EKF {
         void update(const autumn::localization::LocPose& measurement, const Mat3& R);
 
         float innovationNIS(const autumn::localization::LocPose& measurement, const Mat3& R) const;
+        /** NIS on (x,y) only — use when heading is not part of the measurement update. */
+        float innovationNISPlanar(const autumn::localization::LocPose& measurement, const Mat3& R) const;
     private:
         EKFConfig config_ {};
         autumn::localization::LocPose state_ {0, 0, 0};

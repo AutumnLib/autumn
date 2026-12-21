@@ -250,7 +250,7 @@ void fusionTask(void*) {
 
             if (rawMeas.valid && rawMeas.activeSensors >= 2) {
                 stripHeadingFromMeasurement(correctionPose, correctionCovariance, ekfPose.theta);
-                nis = s.ekf.innovationNIS(correctionPose, correctionCovariance);
+                nis = s.ekf.innovationNISPlanar(correctionPose, correctionCovariance);
                 measurementPoseDelta = correctionPose.distance(ekfPose);
 
                 const bool candidateAgrees = s.haveCandidatePose &&
@@ -299,6 +299,9 @@ void fusionTask(void*) {
                 rejectMask |= kRejectNis;
             }
 
+            if (!isFiniteLocPose(correctionPose) || !isFiniteMat3(correctionCovariance)) {
+                rejectMask |= kRejectReadiness;
+            }
             if (rejectMask == 0) {
                 const float trustedHeading = ekfPose.theta;
                 s.ekf.update(correctionPose, correctionCovariance);

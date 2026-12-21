@@ -86,6 +86,9 @@ void EKF::predict(const autumn::OdomDelta& delta) {
 // Observation model: H = I (identity). MCL provides a full pose estimate,
 // so the innovation is simply z - x and S = P + R.
 void EKF::update(const autumn::localization::LocPose& measurement, const Mat3& R) {
+    if (!isFiniteLocPose(measurement) || !isFiniteMat3(R) || !isFiniteLocPose(state_)) {
+        return;
+    }
     // Innovation
     const float y0 = measurement.x - state_.x;
     const float y1 = measurement.y - state_.y;
@@ -128,5 +131,23 @@ float EKF::innovationNIS(const autumn::localization::LocPose& measurement, const
     const float a1 = S_inv.m[1][0] * y0 + S_inv.m[1][1] * y1 + S_inv.m[1][2] * y2;
     const float a2 = S_inv.m[2][0] * y0 + S_inv.m[2][1] * y1 + S_inv.m[2][2] * y2;
     return y0 * a0 + y1 * a1 + y2 * a2;
+}
+
+float EKF::innovationNISPlanar(const autumn::localization::LocPose& measurement, const Mat3& R) const {
+    const float y0 = measurement.x - state_.x;
+    const float y1 = measurement.y - state_.y;
+
+    const float s00 = P_.m[0][0] + R.m[0][0];
+    const float s01 = P_.m[0][1] + R.m[0][1];
+    const float s11 = P_.m[1][1] + R.m[1][1];
+    const float det = s00 * s11 - s01 * s01;
+    if (std::fabs(det) < 1e-6f) {
+        return 1e9f;
+    }
+    const float invDet = 1.0f / det;
+    const float inv00 = s11 * invDet;
+    const float inv01 = -s01 * invDet;
+    const float inv11 = s00 * invDet;
+    return y0 * (inv00 * y0 + inv01 * y1) + y1 * (inv01 * y0 + inv11 * y1);
 }
 } // namespace autumn::localization
