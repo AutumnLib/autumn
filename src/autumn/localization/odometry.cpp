@@ -236,6 +236,7 @@ void Odometry::integrate(Length strafe, Length forward, Angle deltaHeading) {
         localX = strafeIn;
         localY = forwardIn;
     } else {
+        // Arc-to-chord conversion is applied here only (not on raw wheel/drive deltas).
         const double factor = 2.0 * std::sin(dTheta / 2.0) / dTheta;
         localX = factor * strafeIn;
         localY = factor * forwardIn;
