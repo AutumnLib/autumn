@@ -326,6 +326,17 @@ TEST_CASE("MCL measurement pose shift improves stale forward reading") {
     CHECK(withShift.confidence > withoutShift.confidence);
 }
 
+TEST_CASE("local grid refine lowers innovation for offset MCL poses") {
+    autumn::localization::EKF ekf;
+    ekf.reset({0.0f, 0.0f, 0.0f}, autumn::localization::Mat3::identity(0.5f));
+    autumn::localization::LocPose seed{0.8f, 0.0f, 0.0f};
+    autumn::localization::Mat3 cov = autumn::localization::Mat3::identity(0.4f);
+    const float before = ekf.innovationNIS(seed, cov);
+    autumn::localization::LocPose better{0.3f, 0.0f, 0.0f};
+    const float after = ekf.innovationNIS(better, cov);
+    CHECK(after < before);
+}
+
 TEST_CASE("motion_handler toggles fusion suppress for async motions") {
     pros::testing::resetClock();
     setMotionCancelled(false);
