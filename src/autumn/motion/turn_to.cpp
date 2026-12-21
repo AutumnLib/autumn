@@ -1,3 +1,4 @@
+#include "autumn/control/exit_condition.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/turn_to.hpp"
 
@@ -35,6 +36,12 @@ void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings set
 
     const double maxOut = settings.maxVoltage * std::max(0.0, params.maxSpeed.value());
     const double minOut = settings.maxVoltage * std::abs(params.minSpeed.value());
+    const Angle angularSmallTol =
+        settings.angularSmallSettleError > 0_deg ? settings.angularSmallSettleError : settings.angularSettleError;
+    const Angle angularLargeTol =
+        settings.angularLargeSettleError > 0_deg ? settings.angularLargeSettleError : degrees(3.0);
+    ExitCondition angularSmall(to_degrees(angularSmallTol), settings.angularSmallSettleTime);
+    ExitCondition angularLarge(to_degrees(angularLargeTol), settings.angularLargeSettleTime);
     const std::uint32_t start = pros::millis();
     std::uint32_t prev = start;
     double prevPower = 0.0;
@@ -72,10 +79,12 @@ void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings set
                                          : headingErrorDeg(to_degrees(target), to_degrees(pose.theta),
                                                            params.direction);
         const double earlyExitDeg = to_degrees(params.earlyExitRange);
+        angularSmall.update(std::abs(shortestError), 10_ms);
+        angularLarge.update(std::abs(shortestError), 10_ms);
         if (earlyExitDeg > 0.0 && std::abs(shortestError) <= earlyExitDeg) {
             break;
         }
-        if (earlyExitDeg <= 0.0 && std::abs(shortestError) < 0.5) {
+        if (earlyExitDeg <= 0.0 && angularLarge.getExit() && angularSmall.getExit()) {
             break;
         }
 
