@@ -58,6 +58,32 @@ void stripHeadingFromMeasurement(LocPose& pose, Mat3& covariance, float trustedH
     covariance.m[2][2] = std::max(covariance.m[2][2], kPlanarRangeHeadingVariance);
 }
 
+LocPose refineWithLocalGrid(const LocPose& seed, const LocPose& ekfPose, const Mat3& covariance, EKF& ekf,
+                            const FusionConfig& fusion) {
+    if (!fusion.enableLocalGridRefine) {
+        return seed;
+    }
+    LocPose best = seed;
+    float bestNis = ekf.innovationNIS(seed, covariance);
+    const int radius = std::max(0, fusion.localGridRadius);
+    const float step = std::max(0.05f, fusion.localGridStepXY);
+    for (int ix = -radius; ix <= radius; ++ix) {
+        for (int iy = -radius; iy <= radius; ++iy) {
+            LocPose candidate{seed.x + static_cast<float>(ix) * step, seed.y + static_cast<float>(iy) * step,
+                              seed.theta};
+            if (candidate.distance(ekfPose) > fusion.maxMeasurementDeltaXY) {
+                continue;
+            }
+            const float nis = ekf.innovationNIS(candidate, covariance);
+            if (nis < bestNis) {
+                bestNis = nis;
+                best = candidate;
+            }
+        }
+    }
+    return best;
+}
+
 LocPose limitStep(const LocPose& current, const LocPose& target, float maxXY, float maxTheta, float blend) {
     float dx = target.x - current.x;
     float dy = target.y - current.y;
@@ -300,6 +326,10 @@ void fusionTask(void*) {
 
             LocPose correctionPose = rawMeas.pose;
             Mat3 correctionCovariance = rawMeas.covariance;
+            if (rawMeas.valid && !motionSuppressed && s.maxAngularRateSinceMcl < kMclCorrectionMaxTurnRate) {
+                correctionPose =
+                    refineWithLocalGrid(correctionPose, ekfPose, correctionCovariance, s.ekf, s.config.fusion);
+            }
 
             if (rawMeas.valid && rawMeas.activeSensors >= 2) {
                 stripHeadingFromMeasurement(correctionPose, correctionCovariance, ekfPose.theta);

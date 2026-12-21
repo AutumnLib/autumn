@@ -37,6 +37,9 @@ struct FusionConfig {
     std::uint32_t sensorStaleMs = 500;
     /** Compensate distance sensor latency by raycasting from a rewound odom pose (0 = off). */
     std::uint32_t distanceSampleDelayMs = 0;
+    bool enableLocalGridRefine = false;
+    float localGridStepXY = 0.25f;
+    int localGridRadius = 1;
 };
 
 struct LocalizationConfig {
