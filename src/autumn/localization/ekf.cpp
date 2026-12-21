@@ -8,7 +8,7 @@ namespace {
 constexpr float kMinVarXY = 1e-6f;
 constexpr float kMinVarTheta = 1e-8f;
 
-void stabilizeCovariance(Mat3& covariance) {
+void stabilizeCovariance(Mat3& covariance, const EKFConfig& config) {
     for (int row = 0; row < 3; ++row) {
         for (int col = row + 1; col < 3; ++col) {
             const float a = covariance.m[row][col];
@@ -25,6 +25,14 @@ void stabilizeCovariance(Mat3& covariance) {
         (std::isfinite(covariance.m[1][1]) && covariance.m[1][1] > kMinVarXY) ? covariance.m[1][1] : kMinVarXY;
     covariance.m[2][2] =
         (std::isfinite(covariance.m[2][2]) && covariance.m[2][2] > kMinVarTheta) ? covariance.m[2][2] : kMinVarTheta;
+
+    if (config.maxVarXY > 0.0f) {
+        covariance.m[0][0] = std::min(covariance.m[0][0], config.maxVarXY);
+        covariance.m[1][1] = std::min(covariance.m[1][1], config.maxVarXY);
+    }
+    if (config.maxVarTheta > 0.0f) {
+        covariance.m[2][2] = std::min(covariance.m[2][2], config.maxVarTheta);
+    }
 }
 } // namespace
 
@@ -80,7 +88,7 @@ void EKF::predict(const autumn::OdomDelta& delta) {
     Mat3 GQ = mul(G, Q);
     Mat3 GQGt = mul(GQ, transpose(G));
     P_ = add(FPFt, GQGt);
-    stabilizeCovariance(P_);
+    stabilizeCovariance(P_, config_);
 }
 
 // Observation model: H = I (identity). MCL provides a full pose estimate,
@@ -115,7 +123,7 @@ void EKF::update(const autumn::localization::LocPose& measurement, const Mat3& R
     Mat3 KR = mul(K, R);
     Mat3 KRKt = mul(KR, transpose(K));
     P_ = add(IKPIKt, KRKt);
-    stabilizeCovariance(P_);
+    stabilizeCovariance(P_, config_);
 }
 
 float EKF::innovationNIS(const autumn::localization::LocPose& measurement, const Mat3& R) const {

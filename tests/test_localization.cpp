@@ -88,6 +88,23 @@ void setSensorDistanceForPose(pros::Distance& sensor, const autumn::localization
 }
 
 } // namespace
+
+TEST_CASE("EKF covariance cap limits diagonal growth after predict") {
+    autumn::localization::EKF ekf;
+    autumn::localization::EKFConfig cfg{};
+    cfg.maxVarXY = 4.0f;
+    cfg.processStdXY = 5.0f;
+    ekf.setConfig(cfg);
+    ekf.reset({0.0f, 0.0f, 0.0f}, autumn::localization::Mat3::identity(3.0f));
+
+    OdomDelta delta{};
+    delta.localY = 20.0f;
+    delta.dt = 0.05f;
+    ekf.predict(delta);
+    CHECK(ekf.covariance().m[0][0] <= cfg.maxVarXY + 1e-3f);
+    CHECK(ekf.covariance().m[1][1] <= cfg.maxVarXY + 1e-3f);
+}
+
 TEST_CASE("EKF Joseph update lowers innovation on consistent measurement") {
     autumn::localization::EKF ekf;
     autumn::localization::EKFConfig cfg{};
