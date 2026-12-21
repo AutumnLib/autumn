@@ -5,7 +5,11 @@
 #include "autumn/util/pose.hpp"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#if defined(AUTUMN_FUSION_TRACE)
+#include <string>
+#endif
 
 namespace autumn {
 
@@ -63,6 +67,13 @@ public:
     LocalizationConfig config_{};
     bool configured_ = false;
 };
+
+#if defined(AUTUMN_FUSION_TRACE)
+/** Returns buffered fusion rows as an NlGanma-style CSV block and clears the buffer. */
+std::string flushFusionTraceCsv();
+void clearFusionTraceBuffer();
+std::size_t fusionTraceRowCount();
+#endif
 
 } // namespace localization
 } // namespace autumn

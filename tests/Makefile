@@ -13,7 +13,7 @@ AUTUMN_SRC := $(wildcard $(ROOT)/src/autumn/*.cpp) \
 AUTUMN_SRC := $(filter-out $(ROOT)/src/autumn/ui/auton_selector.cpp,$(AUTUMN_SRC))
 
 SRCS := $(AUTUMN_SRC) $(wildcard *.cpp) stubs/pros/detail/scheduler.cpp
-BASE_CXXFLAGS := -std=$(CXX_STANDARD) -O1 -g -pthread -D_USE_MATH_DEFINES \
+BASE_CXXFLAGS := -std=$(CXX_STANDARD) -O1 -g -pthread -D_USE_MATH_DEFINES -DAUTUMN_FUSION_TRACE \
 	-Istubs -I$(ROOT)/include -I. \
 	-Wall -Wextra -Wno-unused-parameter -Wno-deprecated-literal-operator
 CXXFLAGS := $(BASE_CXXFLAGS)
