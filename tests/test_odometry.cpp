@@ -78,6 +78,25 @@ TEST_CASE("reset clears tracking wheel delta baseline") {
     CHECK(to_inches(odometry.getPose().x) == autumn::test::absApprox(0.0, 0.25));
 }
 
+TEST_CASE("straight forward travel is unchanged when heading delta is zero") {
+    pros::Imu imu(1);
+    pros::Rotation vertical(2);
+    TrackingWheel wheel(&vertical, 2.75_in, 0_in);
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &wheel;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    vertical.setCentidegrees(0);
+    odometry.update();
+    vertical.setCentidegrees(centidegreesForInches(12.0, 2.75));
+    odometry.update();
+
+    CHECK(to_inches(odometry.getPose().y) == autumn::test::absApprox(12.0, 0.25));
+    CHECK(to_degrees(odometry.getPose().theta) == autumn::test::absApprox(0.0, 0.25));
+}
+
 TEST_CASE("vertical wheel plus IMU at heading 0 reports +y") {
     pros::Imu imu(1);
     pros::Rotation vertical(2);
