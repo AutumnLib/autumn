@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "autumn/control/exit_condition.hpp"
+#include "autumn/control/ltv_unicycle_controller.hpp"
 #include "autumn/control/feedforward.hpp"
 #include "autumn/control/pid.hpp"
 #include "autumn/motion/profile/trapezoid_profile.hpp"
@@ -138,4 +139,15 @@ TEST_CASE("SCurveProfile distance and velocity agree on peak speed") {
     }
     CHECK(integrated == autumn::test::absApprox(60.0, 0.2));
     CHECK(to_inches(profile.distanceAt(profile.totalTime())) == autumn::test::absApprox(integrated, 0.2));
+}
+
+TEST_CASE("LtvUnicycleController calculate is defined in library") {
+    LtvUnicycleController ltv;
+#ifdef NDEBUG
+    const ChassisSpeeds out = ltv.calculate(Pose{}, Pose{10.0, 0.0, 0.0}, 20.0, 0.0);
+    CHECK(out.vx == 0.0);
+    CHECK(out.omega == 0.0);
+#else
+    (void)ltv;
+#endif
 }

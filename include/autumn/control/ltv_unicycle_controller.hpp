@@ -22,7 +22,8 @@ public:
           maxVelocityIps_(maxVelocityIps),
           maxAngularVelocityRadps_(maxAngularVelocityRadps) {}
 
-    ChassisSpeeds calculate(const Pose&, const Pose&, double, double) const { return {}; }
+    [[nodiscard]] ChassisSpeeds calculate(const Pose& current, const Pose& target, double referenceVelocityIps,
+                                          double referenceOmegaRadps) const;
 
 private:
     double maxXErrorIn_;
