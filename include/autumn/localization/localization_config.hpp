@@ -14,6 +14,15 @@ struct FusionConfig {
     float nisGate = 9.21f;
     int minCorrectionSensors = 3;
     float minConfidence = 0.4f;
+    bool enableMclAliasRecovery = true;
+    float mclRecoveryMinConfidence = 0.45f;
+    float mclRecoveryNisMultiplier = 2.0f;
+    float mclRecoveryMaxPoseDeltaXY = 5.0f;
+    float mclRecoveryMaxHeadingDelta = 0.20944f; // 12 deg
+    float mclRecoveryMinCombinedVarXY = 32.0f;
+    float aliasRecoveryLowEssRatio = 0.15f;
+    float aliasRecoveryMinOdomInnovationXY = 8.0f;
+    int aliasRecoveryStableScans = 3;
     float maxVarXY = 36.0f;
     float maxVarTheta = 0.12f;
     float maxMeasurementDeltaXY = 3.0f;

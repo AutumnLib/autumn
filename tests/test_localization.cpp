@@ -207,6 +207,39 @@ TEST_CASE("solveDirectWallPose vetoes mirror-ambiguous center pose") {
     }
 }
 
+TEST_CASE("MCL alias recovery reseed converges on wall-consistent readings") {
+    autumn::localization::FieldConfig field{};
+    const autumn::localization::LocPose truth{-24.0f, -30.0f, 0.0f};
+    const autumn::localization::LocPose aliasSeed{50.0f, 50.0f, 0.0f};
+
+    pros::Distance left(40);
+    pros::Distance front(41);
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &left, .dx = -5.0f, .dy = 0.0f, .dtheta = static_cast<float>(-M_PI / 2.0), .maxRange = 120.0f};
+    sensors[1] = {.sensor = &front, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f, .maxRange = 120.0f};
+
+    setSensorDistanceForPose(left, sensors[0], truth, field);
+    setSensorDistanceForPose(front, sensors[1], truth, field);
+
+    autumn::localization::MCLConfig mclCfg{};
+    mclCfg.numParticles = 200;
+    mclCfg.minActiveSensors = 2;
+    mclCfg.initStdXY = 2.0f;
+    mclCfg.aliasRecoveryInitStdXY = 30.0f;
+
+    autumn::localization::MCL mcl;
+    mcl.configure(field, mclCfg, sensors);
+    mcl.reset(aliasSeed);
+
+    const auto stuck = mcl.update();
+    CHECK(stuck.pose.distance(truth) > 12.0f);
+
+    mcl.aliasRecoveryReseed(truth, true);
+    const auto recovered = mcl.update();
+    CHECK(recovered.valid);
+    CHECK(recovered.pose.distance(truth) < 10.0f);
+}
+
 TEST_CASE("plannedBeamReset aligns X against west wall") {
     const auto corrected = autumn::localization::plannedBeamReset({}, Pose{-68.0, 0.0, 0.0}, inches(7.0), -1, true);
     REQUIRE(corrected.has_value());

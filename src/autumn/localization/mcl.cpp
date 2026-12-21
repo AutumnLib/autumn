@@ -149,6 +149,7 @@ void MCL::configure(const FieldConfig& field, const MCLConfig& cfg, const std::a
     cfg_.rougheningStdXY = std::max(cfg_.rougheningStdXY, 0.0f);
     cfg_.rougheningStdTheta = std::max(cfg_.rougheningStdTheta, 0.0f);
     cfg_.sideRougheningStdPerRad = std::max(cfg_.sideRougheningStdPerRad, 0.0f);
+    cfg_.aliasRecoveryInitStdXY = std::max(cfg_.aliasRecoveryInitStdXY, 0.0f);
     sensors_ = sensors;
     particles_.clear();
     particles_.reserve(static_cast<size_t>(cfg_.numParticles));
@@ -252,6 +253,18 @@ void MCL::reset(const autumn::localization::LocPose& pose, bool clampLocalSeed) 
         p.theta = wrapRad(pose.theta + (useInitNoiseTheta ? dist_theta(rng_) : 0.0f));
         p.weight = 1.0f / static_cast<float>(cfg_.numParticles);
     }
+}
+
+void MCL::aliasRecoveryReseed(const autumn::localization::LocPose& anchor, bool globalSpread) {
+    if (!configured_) {
+        return;
+    }
+    const float savedInitStdXY = cfg_.initStdXY;
+    if (globalSpread) {
+        cfg_.initStdXY = std::max(cfg_.initStdXY, cfg_.aliasRecoveryInitStdXY);
+    }
+    reset(anchor, !globalSpread);
+    cfg_.initStdXY = savedInitStdXY;
 }
 
 void MCL::predict(const autumn::OdomDelta& delta) {
