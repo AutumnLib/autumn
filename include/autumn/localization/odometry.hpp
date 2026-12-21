@@ -140,6 +140,9 @@ public:
     // Monotonic counter incremented every successful update (NlGanma odom seq pattern).
     std::uint32_t updateCount() const { return seq_; }
 
+    /** Host tests only: bump seq without recording a delta to synthesize seq gaps. */
+    void testingAdvanceSequence(std::uint32_t skip);
+
 private:
     void updateLoop();
     void integrate(Length strafe, Length forward, Angle deltaHeading);

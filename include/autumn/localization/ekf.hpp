@@ -13,6 +13,10 @@ struct EKFConfig { // TUNE
         float processStdThetaPerRad = 0.02f; // radians per radian rotated
         float processStdLateralPerRad = 0.0f; // inches of extra side uncertainty per radian turned
         float processStdLateralPerInRad = 0.0f; // inches of extra side uncertainty per inch-forward*radian-turn
+        /** Max x/y variance (in^2). 0 disables the cap. */
+        float maxVarXY = 0.0f;
+        /** Max heading variance (rad^2). 0 disables the cap. */
+        float maxVarTheta = 0.0f;
 };
 
 class EKF {

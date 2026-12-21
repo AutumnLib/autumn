@@ -40,6 +40,8 @@ struct FusionConfig {
     bool enableLocalGridRefine = false;
     float localGridStepXY = 0.25f;
     int localGridRadius = 1;
+    /** Odom seq gaps >= this reset filters; smaller gaps only inflate covariance. 1 preserves legacy hard-reset behavior. */
+    std::uint32_t odomSeqGapResetThreshold = 1;
 };
 
 struct LocalizationConfig {

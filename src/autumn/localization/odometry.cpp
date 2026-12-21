@@ -353,4 +353,10 @@ void Odometry::updateLoop() {
     }
 }
 
+void Odometry::testingAdvanceSequence(std::uint32_t skip) {
+    mutex_.take();
+    seq_ += skip;
+    mutex_.give();
+}
+
 } // namespace autumn

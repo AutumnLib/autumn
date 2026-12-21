@@ -264,20 +264,28 @@ void fusionTask(void*) {
         float angularRate = 0.0f;
         if (!deltas.empty()) {
             if (s.lastSeq != 0 && deltas.front().seq > s.lastSeq + 1) {
-                const auto snap = s.odom->getOdomSnapshot();
-                resetFiltersInternal(fromAutumnPose(snap.pose));
-                s.lastSeq = snap.seq;
-            } else {
-                for (const OdomDelta& delta : deltas) {
-                    s.ekf.predict(delta);
-                    s.mcl.predict(delta);
-                    s.odomOnlyPose = predictPoseOnly(s.odomOnlyPose, delta);
-                    if (delta.dt > 1e-4f) {
-                        angularRate = std::max(angularRate, std::fabs(delta.deltaTheta) / delta.dt);
-                    }
+                const std::uint32_t gap = deltas.front().seq - s.lastSeq - 1;
+                if (gap >= s.config.fusion.odomSeqGapResetThreshold) {
+                    const auto snap = s.odom->getOdomSnapshot();
+                    resetFiltersInternal(fromAutumnPose(snap.pose));
+                } else {
+                    Mat3 inflated = s.ekf.covariance();
+                    const float scale = 1.0f + 0.15f * static_cast<float>(gap);
+                    inflated.m[0][0] *= scale;
+                    inflated.m[1][1] *= scale;
+                    inflated.m[2][2] *= scale;
+                    s.ekf.reset(s.ekf.state(), inflated);
                 }
-                s.lastSeq = deltas.back().seq;
             }
+            for (const OdomDelta& delta : deltas) {
+                s.ekf.predict(delta);
+                s.mcl.predict(delta);
+                s.odomOnlyPose = predictPoseOnly(s.odomOnlyPose, delta);
+                if (delta.dt > 1e-4f) {
+                    angularRate = std::max(angularRate, std::fabs(delta.deltaTheta) / delta.dt);
+                }
+            }
+            s.lastSeq = deltas.back().seq;
         }
         s.maxAngularRateSinceMcl = std::max(s.maxAngularRateSinceMcl, angularRate);
 
