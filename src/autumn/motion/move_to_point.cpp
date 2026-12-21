@@ -41,6 +41,9 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
     const Pose initial = settings.poseGetter();
     target.theta = initial.angleTo(target);
 
+    const Length lateralSmallTol =
+        settings.lateralSmallSettleError > 0_in ? settings.lateralSmallSettleError : settings.lateralSettleError;
+    ExitCondition lateralSmall(to_inches(lateralSmallTol), settings.lateralSmallSettleTime);
     ExitCondition lateralLarge(to_inches(settings.lateralLargeSettleError), settings.lateralLargeSettleTime);
     StallTracker stall;
     stall.arm(start);
@@ -85,6 +88,7 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
         const double robotDeg = to_degrees(pose.theta) + (params.reversed ? 180.0 : 0.0);
         const double angularError = headingErrorDeg(faceDeg, robotDeg, TurnDirection::Auto);
         double lateralError = distance * std::cos(noseError * M_PI / 180.0);
+        lateralSmall.update(std::abs(lateralError), 10_ms);
         lateralLarge.update(std::abs(lateralError), 10_ms);
 
         double lateralOut = lateral.calculate(lateralError) * settings.commandScale;
@@ -101,7 +105,7 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
             lateralOut = clampMinLateral(lateralOut, minLat, sign);
         }
 
-        if (close && std::abs(lateralError) < 1.0) {
+        if (close && lateralLarge.getExit() && lateralSmall.getExit()) {
             break;
         }
 
