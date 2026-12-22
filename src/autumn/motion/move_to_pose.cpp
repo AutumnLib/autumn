@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace autumn {
 
@@ -58,11 +59,22 @@ void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettin
     bool close = false;
     bool lateralSettled = false;
     bool prevSameSide = false;
+    std::optional<bool> prevLineSettled;
+    bool exitedForChain = false;
+    double chainLeftMv = 0.0;
+    double chainRightMv = 0.0;
+    const double lineExitIn = to_inches(params.earlyExitRange);
     StallTracker stall;
     stall.arm(start);
     Pose lastPose = settings.poseGetter();
     resetMotionProgress();
     sampleMotionProgress(lastPose);
+
+    double chainedLeft = 0.0;
+    double chainedRight = 0.0;
+    if (takeChainedMinVoltage(chainedLeft, chainedRight)) {
+        tankDrive(*settings.leftMotors, *settings.rightMotors, chainedLeft, chainedRight);
+    }
 
     while (!shouldExit(settings)) {
         if (pros::millis() - start > static_cast<std::uint32_t>(to_milliseconds(timeout))) {
@@ -98,8 +110,15 @@ void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettin
 
         const Pose carrot = close ? target : carrotPoint(target, params.lead, distTarget);
         const Angle approach = target.theta;
-        const bool robotSide = crossedPerpendicular(pose, target, approach, params.earlyExitRange);
-        const bool carrotSide = crossedPerpendicular(carrot, target, approach, params.earlyExitRange);
+        const bool lineSettled = isLineSettled(pose, target, lineExitIn);
+        if (params.chainMinVoltageMv > 0.0 && prevLineSettled.has_value() && lineSettled != *prevLineSettled) {
+            exitedForChain = true;
+            break;
+        }
+        prevLineSettled = lineSettled;
+
+        const bool robotSide = lineSettled;
+        const bool carrotSide = isLineSettled(carrot, target, lineExitIn);
         const bool sameSide = robotSide == carrotSide;
         if (!sameSide && prevSameSide && close && minLat > 0.0) {
             break;
@@ -151,14 +170,29 @@ void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettin
         }
         const double lateralSign = lateralError >= 0.0 ? 1.0 : -1.0;
         lateralOut = clampMinLateral(lateralOut, minLat, lateralSign);
+        if (params.chainMinVoltageMv > 0.0) {
+            lateralOut = clampMinLateral(lateralOut, params.chainMinVoltageMv, lateralSign);
+        }
 
         prevLateral = lateralOut;
         driveScaled(*settings.leftMotors, *settings.rightMotors, lateralOut, angularOut, settings.maxVoltage);
+        chainLeftMv = lateralOut + angularOut;
+        chainRightMv = lateralOut - angularOut;
         pros::Task::delay_until(&prevTick, 10);
     }
 
-    if (minLat <= 0.0) {
+    if (exitedForChain && params.chainMinVoltageMv > 0.0) {
+        const double sign = chainLeftMv + chainRightMv >= 0.0 ? 1.0 : -1.0;
+        const double lateral = sign * params.chainMinVoltageMv;
+        const double left = lateral + (chainLeftMv - chainRightMv) / 2.0;
+        const double right = lateral - (chainLeftMv - chainRightMv) / 2.0;
+        const double peak = std::max({std::abs(left), std::abs(right), params.chainMinVoltageMv});
+        const double scale = params.chainMinVoltageMv / peak;
+        setChainedMinVoltage(left * scale, right * scale);
+        tankDrive(*settings.leftMotors, *settings.rightMotors, left * scale, right * scale);
+    } else if (minLat <= 0.0 && params.chainMinVoltageMv <= 0.0) {
         tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+        clearChainedMinVoltage();
     }
 }
 

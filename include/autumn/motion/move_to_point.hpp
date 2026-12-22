@@ -13,6 +13,7 @@ struct MoveToPointParams {
     Number minLateralSpeed = Number(0.0);
     Number maxAngularSpeed = Number(1.0);
     Length earlyExitRange = 0_in;
+    double chainMinVoltageMv = 0.0;
 };
 
 void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSettings settings);
