@@ -110,6 +110,36 @@ PlannedPath resampleDense(const std::vector<PathWaypoint>& dense) {
 
 } // namespace
 
+PlannedPath plannedPathFromPolyline(const std::vector<PathWaypoint>& waypoints) {
+    PlannedPath path;
+    if (waypoints.empty()) {
+        return path;
+    }
+    const std::size_t count = waypoints.size();
+    path.samples.reserve(count);
+    double distance = 0.0;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (i > 0) {
+            distance += std::hypot(waypoints[i].xIn - waypoints[i - 1].xIn, waypoints[i].yIn - waypoints[i - 1].yIn);
+        }
+        PathSample sample{waypoints[i].xIn, waypoints[i].yIn, distance, 0.0, 0.0, waypoints[i].speedLimit};
+        path.samples.push_back(sample);
+    }
+    path.lengthIn = distance;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::size_t a = i > 0 ? i - 1 : i;
+        std::size_t b = i + 1 < count ? i + 1 : i;
+        if (a != b) {
+            path.samples[i].headingDeg =
+                std::atan2(path.samples[b].xIn - path.samples[a].xIn, path.samples[b].yIn - path.samples[a].yIn) *
+                180.0 / M_PI;
+        } else if (i > 0) {
+            path.samples[i].headingDeg = path.samples[i - 1].headingDeg;
+        }
+    }
+    return path;
+}
+
 PlannedPath plannedPathFromWaypoints(const std::vector<PathWaypoint>& waypoints) {
     if (waypoints.size() < 2) {
         return resampleDense(waypoints);
@@ -252,6 +282,85 @@ void motionProfileAt(const MotionProfile& profile, double timeSec, double& posit
     positionIn *= sign;
     speedIps *= sign;
     accelIps2 *= sign;
+}
+
+int closestPathSample(const PlannedPath& path, double xIn, double yIn, int startIndex) {
+    const int count = static_cast<int>(path.samples.size());
+    int best = startIndex < 0 ? 0 : (startIndex >= count ? count - 1 : startIndex);
+    double bestDistance = 1e18;
+    const int stop = startIndex + 40 < count ? startIndex + 40 : count;
+    for (int i = best; i < stop; ++i) {
+        const double distance = std::hypot(path.samples[static_cast<std::size_t>(i)].xIn - xIn,
+                                         path.samples[static_cast<std::size_t>(i)].yIn - yIn);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
+bool lookaheadPathPoint(const PlannedPath& path, double xIn, double yIn, double lookaheadIn, int fromIndex,
+                          double& targetXIn, double& targetYIn) {
+    const int count = static_cast<int>(path.samples.size());
+    if (count == 0) {
+        return false;
+    }
+    bool found = false;
+    int stop = fromIndex + static_cast<int>(lookaheadIn * 3.0) + 5;
+    if (stop > count - 1) {
+        stop = count - 1;
+    }
+    const int start = fromIndex < 0 ? 0 : fromIndex;
+    for (int i = start; i < stop; ++i) {
+        const PathSample& a = path.samples[static_cast<std::size_t>(i)];
+        const PathSample& b = path.samples[static_cast<std::size_t>(i + 1)];
+        const double dx = b.xIn - a.xIn;
+        const double dy = b.yIn - a.yIn;
+        const double fx = a.xIn - xIn;
+        const double fy = a.yIn - yIn;
+        const double qa = dx * dx + dy * dy;
+        const double qb = 2.0 * (fx * dx + fy * dy);
+        const double qc = fx * fx + fy * fy - lookaheadIn * lookaheadIn;
+        const double discriminant = qb * qb - 4.0 * qa * qc;
+        if (qa < 1e-12 || discriminant < 0.0) {
+            continue;
+        }
+        const double root = std::sqrt(discriminant);
+        const double t2 = (-qb + root) / (2.0 * qa);
+        const double t1 = (-qb - root) / (2.0 * qa);
+        const double t = (t2 >= 0.0 && t2 <= 1.0) ? t2 : ((t1 >= 0.0 && t1 <= 1.0) ? t1 : -1.0);
+        if (t >= 0.0) {
+            targetXIn = a.xIn + dx * t;
+            targetYIn = a.yIn + dy * t;
+            found = true;
+        }
+    }
+
+    const PathSample& end = path.samples.back();
+    const double ex = end.xIn - xIn;
+    const double ey = end.yIn - yIn;
+    if (!found && std::hypot(ex, ey) <= lookaheadIn) {
+        const double ux = std::sin(end.headingDeg * M_PI / 180.0);
+        const double uy = std::cos(end.headingDeg * M_PI / 180.0);
+        const double along = ex * ux + ey * uy;
+        const double past =
+            -along + std::sqrt(std::max(0.0, along * along - (ex * ex + ey * ey) + lookaheadIn * lookaheadIn));
+        targetXIn = end.xIn + ux * past;
+        targetYIn = end.yIn + uy * past;
+        found = true;
+    }
+    return found;
+}
+
+double curvatureToPoint(double xIn, double yIn, double headingDeg, double targetXIn, double targetYIn) {
+    const double heading = headingDeg * M_PI / 180.0;
+    const double dx = targetXIn - xIn;
+    const double dy = targetYIn - yIn;
+    const double localX = dx * std::cos(heading) - dy * std::sin(heading);
+    const double localY = dx * std::sin(heading) + dy * std::cos(heading);
+    const double distanceSquared = localX * localX + localY * localY;
+    return distanceSquared > 1e-9 ? 2.0 * localX / distanceSquared : 0.0;
 }
 
 void ramsete(double xIn, double yIn, double headingDeg, double refXIn, double refYIn, double refHeadingDeg,

@@ -19,6 +19,22 @@ namespace {
 
 bool shouldExit(const MotionSettings&) { return motionCancelled() || pros::Task::notify_take(true, 0) != 0; }
 
+int closestPathPointIndex(const std::vector<PathPoint>& path, double xIn, double yIn, int startIndex) {
+    const int count = static_cast<int>(path.size());
+    int best = startIndex < 0 ? 0 : (startIndex >= count ? count - 1 : startIndex);
+    double bestDistance = 1e18;
+    const int stop = startIndex + 40 < count ? startIndex + 40 : count;
+    for (int i = best; i < stop; ++i) {
+        const double distance =
+            std::hypot(to_inches(path[static_cast<std::size_t>(i)].x) - xIn, to_inches(path[static_cast<std::size_t>(i)].y) - yIn);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    return best;
+}
+
 double circleIntersect(const Pose& p1, const Pose& p2, const Pose& pose, double lookahead) {
     const double dx = to_inches(p2.x) - to_inches(p1.x);
     const double dy = to_inches(p2.y) - to_inches(p1.y);
@@ -93,11 +109,17 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
 
     const double lookaheadIn = std::max(to_inches(lookahead), 1.0);
     const double maxScale = settings.maxVoltage * std::max(0.05, params.maxLateralSpeed.value());
+    std::vector<PathWaypoint> waypoints;
+    waypoints.reserve(path.size());
+    for (const PathPoint& point : path) {
+        waypoints.push_back(PathWaypoint{to_inches(point.x), to_inches(point.y), 1.0});
+    }
+    const PlannedPath planned = plannedPathFromPolyline(waypoints);
     resetMotionProgress();
     sampleMotionProgress(settings.poseGetter());
     const std::uint32_t start = pros::millis();
     std::uint32_t prevTick = start;
-    std::size_t lastIndex = 0;
+    int closestSampleIndex = 0;
     Pose lastLookahead(path.front().x, path.front().y);
     double prevCommand = 0.0;
 
@@ -119,57 +141,32 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
             pose.theta = pose.theta + 180_deg;
         }
 
-        std::size_t closest = 0;
-        Length closestDist = pose.distance(Pose(path[0].x, path[0].y));
-        for (std::size_t i = 1; i < path.size(); ++i) {
-            const Length dist = pose.distance(Pose(path[i].x, path[i].y));
-            if (dist < closestDist) {
-                closestDist = dist;
-                closest = i;
-            }
-        }
+        closestSampleIndex =
+            closestPathPointIndex(path, to_inches(pose.x), to_inches(pose.y), closestSampleIndex);
+        const std::size_t closest = static_cast<std::size_t>(closestSampleIndex);
+        const double closestDist =
+            std::hypot(to_inches(pose.x) - to_inches(path[closest].x), to_inches(pose.y) - to_inches(path[closest].y));
+
         if (path[closest].speed.value() == 0.0 && closest + 1 == path.size() &&
-            to_inches(closestDist) <= std::max(to_inches(params.earlyExitRange), 0.5)) {
+            closestDist <= std::max(to_inches(params.earlyExitRange), 0.5)) {
             break;
         }
         if (pose.distance(Pose(path.back().x, path.back().y)) <= params.earlyExitRange) {
             break;
         }
 
-        const std::size_t startIndex = std::max(closest, lastIndex);
         Pose lookaheadPose = lastLookahead;
-        bool found = false;
-        for (std::size_t i = startIndex; i + 1 < path.size(); ++i) {
-            const Pose a(path[i].x, path[i].y);
-            const Pose b(path[i + 1].x, path[i + 1].y);
-            const double t = circleIntersect(a, b, pose, lookaheadIn);
-            if (t >= 0.0) {
-                lookaheadPose = lerpPoint(a, b, t);
-                lastIndex = i;
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            const Pose end(path.back().x, path.back().y);
-            const double distToEnd = to_inches(pose.distance(end));
-            if (path.size() >= 2 && distToEnd <= lookaheadIn) {
-                const Pose prev(path[path.size() - 2].x, path[path.size() - 2].y);
-                double segDx = to_inches(end.x) - to_inches(prev.x);
-                double segDy = to_inches(end.y) - to_inches(prev.y);
-                const double segLen = std::hypot(segDx, segDy);
-                if (segLen > 1e-6) {
-                    segDx /= segLen;
-                    segDy /= segLen;
-                    const double extend = std::max(lookaheadIn - distToEnd, 0.0);
-                    lookaheadPose =
-                        Pose(inches(to_inches(end.x) + segDx * extend), inches(to_inches(end.y) + segDy * extend));
-                } else {
-                    lookaheadPose = end;
-                }
-            } else {
-                lookaheadPose = end;
-            }
+        double targetX = 0.0;
+        double targetY = 0.0;
+        if (lookaheadPathPoint(planned, to_inches(pose.x), to_inches(pose.y), lookaheadIn, closestSampleIndex,
+                               targetX, targetY)) {
+            lookaheadPose = Pose(inches(targetX), inches(targetY));
+        } else {
+            const int ahead = closestSampleIndex + static_cast<int>(lookaheadIn) < static_cast<int>(planned.samples.size()) - 1
+                                  ? closestSampleIndex + static_cast<int>(lookaheadIn)
+                                  : static_cast<int>(planned.samples.size()) - 1;
+            const PathSample& aheadSample = planned.samples[static_cast<std::size_t>(ahead)];
+            lookaheadPose = Pose(inches(aheadSample.xIn), inches(aheadSample.yIn));
         }
         lastLookahead = lookaheadPose;
 

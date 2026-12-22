@@ -27,6 +27,9 @@ struct PlannedPath {
 
 PlannedPath plannedPathFromWaypoints(const std::vector<PathWaypoint>& waypoints);
 
+// Polyline through waypoints without spline smoothing (CSV / pursuit paths).
+PlannedPath plannedPathFromPolyline(const std::vector<PathWaypoint>& waypoints);
+
 std::vector<double> planPathSpeeds(const PlannedPath& path, double maxSpeedIps, double maxAccelIps2,
                                      double maxLateralAccelIps2, double startSpeedIps, double endSpeedIps,
                                      bool limitStart);
@@ -54,5 +57,12 @@ void motionProfileAt(const MotionProfile& profile, double timeSec, double& posit
 
 void ramsete(double xIn, double yIn, double headingDeg, double refXIn, double refYIn, double refHeadingDeg,
              double refSpeedIps, double refTurnRateRadps, double& speedIps, double& turnRateRadps);
+
+int closestPathSample(const PlannedPath& path, double xIn, double yIn, int startIndex);
+
+bool lookaheadPathPoint(const PlannedPath& path, double xIn, double yIn, double lookaheadIn, int fromIndex,
+                          double& targetXIn, double& targetYIn);
+
+double curvatureToPoint(double xIn, double yIn, double headingDeg, double targetXIn, double targetYIn);
 
 } // namespace autumn

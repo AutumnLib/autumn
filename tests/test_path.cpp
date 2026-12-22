@@ -95,3 +95,19 @@ TEST_CASE("ramsete matches RW reference behavior") {
     ramsete(0.0, 6.0, 0.0, 0.0, 10.0, 0.0, 40.0, 0.0, speed, turn);
     CHECK(speed > 40.0);
 }
+
+TEST_CASE("closestPathSample and lookaheadPathPoint match RW straight path") {
+    const PlannedPath straight =
+        plannedPathFromWaypoints({PathWaypoint{0, 0}, PathWaypoint{0, 48}});
+    CHECK(closestPathSample(straight, 1.0, 10.0, 0) == 10);
+
+    double targetX = 0.0;
+    double targetY = 0.0;
+    CHECK(lookaheadPathPoint(straight, 1.0, 10.0, 12.0, 10, targetX, targetY));
+    CHECK(targetX == doctest::Approx(0.0).epsilon(1e-6));
+    CHECK(targetY == doctest::Approx(10.0 + std::sqrt(143.0)).epsilon(0.01));
+
+    CHECK(lookaheadPathPoint(straight, 0.0, 40.0, 12.0, 40, targetX, targetY));
+    CHECK(targetX == doctest::Approx(0.0).epsilon(1e-9));
+    CHECK(targetY == doctest::Approx(52.0).epsilon(1e-9));
+}
