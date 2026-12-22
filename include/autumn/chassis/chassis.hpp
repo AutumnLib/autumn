@@ -1,6 +1,7 @@
 #pragma once
 
 #include "autumn/chassis/drive_curve.hpp"
+#include "autumn/chassis/tank_drivetrain.hpp"
 #include "autumn/control/pid.hpp"
 #include "autumn/localization/odometry.hpp"
 #include "autumn/motion/follow.hpp"
@@ -78,7 +79,8 @@ public:
           angularSettings_(angular),
           lateralPid_(lateral.kP, lateral.kI, lateral.kD, lateral.windupRange, true),
           angularPid_(angular.kP, angular.kI, angular.kD, angular.windupRange, true),
-          sensors_(sensors) {}
+          sensors_(sensors),
+          tank_(*drivetrain.left, *drivetrain.right, drivetrain.trackWidthIn) {}
 
     Pose getPose() const { return odometry_.getPose(); }
     void setPose(const Pose& pose) { odometry_.setPose(pose); }
@@ -89,7 +91,8 @@ public:
     void calibrateImu() { odometry_.calibrateImu(); }
 
     void arcade(double forward, double turn) {
-        arcadeDrive(*drivetrain_.left, *drivetrain_.right, throttle_.curve(forward), steer_.curve(turn));
+        constexpr double stickToMv = 12000.0 / 127.0;
+        tank_.setVoltage(ChassisVoltageCommand{throttle_.curve(forward) * stickToMv, 0.0, steer_.curve(turn) * stickToMv});
     }
 
     void curvature(double forward, double turn) {
@@ -104,9 +107,15 @@ public:
             leftOut = f + std::abs(f) * t / 127.0;
             rightOut = f - std::abs(f) * t / 127.0;
         }
-        driveScaled(*drivetrain_.left, *drivetrain_.right, (leftOut + rightOut) / 2.0, (leftOut - rightOut) / 2.0,
-                    127.0);
+        constexpr double stickToMv = 12000.0 / 127.0;
+        tank_.setVoltage(ChassisVoltageCommand{
+            (leftOut + rightOut) / 2.0 * stickToMv,
+            0.0,
+            (leftOut - rightOut) / 2.0 * stickToMv,
+        });
     }
+
+    IDrivetrain& drivetrainInterface() { return tank_; }
 
     void waitUntilPoint(Pose target, Length radius) {
         motion_handler::waitUntilPoint(target, radius, [this] { return getPose(); });
@@ -262,6 +271,7 @@ private:
     PID lateralPid_;
     PID angularPid_;
     OdomSensorSet sensors_;
+    TankDrivetrain tank_;
 };
 
 } // namespace autumn

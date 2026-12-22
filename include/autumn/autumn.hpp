@@ -2,6 +2,9 @@
 
 #include "autumn/chassis/chassis.hpp"
 #include "autumn/chassis/drive_curve.hpp"
+#include "autumn/chassis/drivetrain_commands.hpp"
+#include "autumn/chassis/idrivetrain.hpp"
+#include "autumn/chassis/tank_drivetrain.hpp"
 #include "autumn/config.hpp"
 #include "autumn/control/controller.hpp"
 #include "autumn/control/differential_drive_kinematics.hpp"

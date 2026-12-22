@@ -1,0 +1,90 @@
+#include "autumn/chassis/tank_drivetrain.hpp"
+
+#include "autumn/control/chassis_speeds.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace autumn {
+
+namespace {
+
+std::int32_t toMillivolts(double millivolts) {
+    const double clamped = std::clamp(millivolts, -12000.0, 12000.0);
+    return static_cast<std::int32_t>(std::lround(clamped));
+}
+
+} // namespace
+
+TankDrivetrain::TankDrivetrain(pros::MotorGroup& left, pros::MotorGroup& right, double trackWidthInches,
+                                 double maxVoltageMv)
+    : left_(left),
+      right_(right),
+      kinematics_(trackWidthInches),
+      maxVoltageMv_(maxVoltageMv),
+      leftVelocityPid_(0.0, 0.0, 0.0, 0.0, false),
+      rightVelocityPid_(0.0, 0.0, 0.0, 0.0, false) {}
+
+void TankDrivetrain::setMaxVoltage(double maxVoltageMv) { maxVoltageMv_ = maxVoltageMv; }
+
+void TankDrivetrain::setVelocityGains(PID leftPid, PID rightPid, Feedforward feedforward) {
+    leftVelocityPid_ = leftPid;
+    rightVelocityPid_ = rightPid;
+    feedforward_ = feedforward;
+}
+
+void TankDrivetrain::setBrakeMode(pros::motor_brake_mode_e_t mode) {
+    left_.set_brake_mode_all(mode);
+    right_.set_brake_mode_all(mode);
+}
+
+void TankDrivetrain::stop() {
+    left_.move_voltage(0);
+    right_.move_voltage(0);
+}
+
+void TankDrivetrain::setVoltage(const ChassisVoltageCommand& command) {
+    (void)command.strafeMv;
+    double leftMv = command.forwardMv + command.turnMv;
+    double rightMv = command.forwardMv - command.turnMv;
+    const double peak =
+        std::max({std::abs(leftMv), std::abs(rightMv), 1e-6});
+    const double limit = std::max(maxVoltageMv_, 1e-6);
+    if (peak > limit) {
+        const double scale = limit / peak;
+        leftMv *= scale;
+        rightMv *= scale;
+    }
+    applyWheelMillivolts(leftMv, rightMv);
+}
+
+void TankDrivetrain::setVelocity(const ChassisVelocityCommand& command) {
+    (void)command.vyIps;
+    const WheelSpeeds wheelTargets = kinematics_.toWheelSpeeds(ChassisSpeeds{
+      command.vxIps,
+      0.0,
+      command.omegaRadps,
+  });
+
+    const double leftMeasured = left_.get_actual_velocity();
+    const double rightMeasured = right_.get_actual_velocity();
+    const double limit = std::max(maxVoltageMv_, 1e-6);
+
+    const double leftMv = std::clamp(
+        feedforward_.calculate(wheelTargets.left, 0.0) +
+            leftVelocityPid_.update(wheelTargets.left - leftMeasured),
+        -limit, limit);
+    const double rightMv = std::clamp(
+        feedforward_.calculate(wheelTargets.right, 0.0) +
+            rightVelocityPid_.update(wheelTargets.right - rightMeasured),
+        -limit, limit);
+
+    applyWheelMillivolts(leftMv, rightMv);
+}
+
+void TankDrivetrain::applyWheelMillivolts(double leftMv, double rightMv) {
+    left_.move_voltage(toMillivolts(leftMv));
+    right_.move_voltage(toMillivolts(rightMv));
+}
+
+} // namespace autumn
