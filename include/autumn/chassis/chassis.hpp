@@ -2,7 +2,9 @@
 
 #include "autumn/chassis/drive_curve.hpp"
 #include "autumn/chassis/tank_drivetrain.hpp"
+#include "autumn/control/controller.hpp"
 #include "autumn/control/pid.hpp"
+#include "autumn/motion/motion_fields.hpp"
 #include "autumn/localization/odometry.hpp"
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_common.hpp"
@@ -15,6 +17,8 @@
 #include "pros/rtos.hpp"
 
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 namespace autumn {
 
@@ -51,6 +55,18 @@ inline ControllerSettings controllerSettingsFrom(const PID& pid, double slew = 0
     return ControllerSettings{pid.kP(), pid.kI(), pid.kD(), pid.windupRange(), 0.0, 0.0, 0.0, 0.0, slew};
 }
 
+inline MotionFields makeDefaultMotionFields(const Drivetrain& drivetrain, ControllerSettings lateral,
+                                            ControllerSettings angular) {
+    MotionFields fields;
+    fields.drivetrain = std::make_unique<TankDrivetrain>(*drivetrain.left, *drivetrain.right, drivetrain.trackWidthIn);
+    fields.lateral =
+        std::make_unique<PidController>(PID(lateral.kP, lateral.kI, lateral.kD, lateral.windupRange, true));
+    fields.angular =
+        std::make_unique<PidController>(PID(angular.kP, angular.kI, angular.kD, angular.windupRange, true));
+    fields.resolver = nullptr;
+    return fields;
+}
+
 class Chassis {
 public:
     /** Builds OdomConfig from LemLib-shaped sensor wiring (v1/v2, h1/h2). */
@@ -71,16 +87,22 @@ public:
     Chassis(Drivetrain drivetrain, ControllerSettings lateral, ControllerSettings angular,
                   OdomSensorSet sensors, Odometry& odometry, ExpoDriveCurve throttle = ExpoDriveCurve(),
                   ExpoDriveCurve steer = ExpoDriveCurve())
-        : drivetrain_(drivetrain),
-          odometry_(odometry),
-          throttle_(throttle),
-          steer_(steer),
-          lateralSettings_(lateral),
-          angularSettings_(angular),
-          lateralPid_(lateral.kP, lateral.kI, lateral.kD, lateral.windupRange, true),
-          angularPid_(angular.kP, angular.kI, angular.kD, angular.windupRange, true),
-          sensors_(sensors),
-          tank_(*drivetrain.left, *drivetrain.right, drivetrain.trackWidthIn) {}
+        : Chassis(makeDefaultMotionFields(drivetrain, lateral, angular), drivetrain, odometry, lateral, angular,
+                  sensors, throttle, steer) {}
+
+    explicit Chassis(MotionFields parts)
+        : fields_(std::move(parts)),
+          drivetrain_({.left = fields_.settings.leftMotors,
+                       .right = fields_.settings.rightMotors,
+                       .trackWidthIn = to_inches(fields_.settings.trackWidth),
+                       .wheelDiameterIn = 4.0,
+                       .horizontalDrift = 2.0}),
+          odometry_(*fields_.odometry),
+          throttle_{},
+          steer_{},
+          lateralSettings_{},
+          angularSettings_{},
+          sensors_{} {}
 
     Pose getPose() const { return odometry_.getPose(); }
     void setPose(const Pose& pose) { odometry_.setPose(pose); }
@@ -92,7 +114,8 @@ public:
 
     void arcade(double forward, double turn) {
         constexpr double stickToMv = 12000.0 / 127.0;
-        tank_.setVoltage(ChassisVoltageCommand{throttle_.curve(forward) * stickToMv, 0.0, steer_.curve(turn) * stickToMv});
+        fields_.drivetrain->setVoltage(
+            ChassisVoltageCommand{throttle_.curve(forward) * stickToMv, 0.0, steer_.curve(turn) * stickToMv});
     }
 
     void curvature(double forward, double turn) {
@@ -108,14 +131,14 @@ public:
             rightOut = f - std::abs(f) * t / 127.0;
         }
         constexpr double stickToMv = 12000.0 / 127.0;
-        tank_.setVoltage(ChassisVoltageCommand{
+        fields_.drivetrain->setVoltage(ChassisVoltageCommand{
             (leftOut + rightOut) / 2.0 * stickToMv,
             0.0,
             (leftOut - rightOut) / 2.0 * stickToMv,
         });
     }
 
-    IDrivetrain& drivetrainInterface() { return tank_; }
+    IDrivetrain& drivetrainInterface() { return *fields_.drivetrain; }
 
     void waitUntilPoint(Pose target, Length radius) {
         motion_handler::waitUntilPoint(target, radius, [this] { return getPose(); });
@@ -148,8 +171,8 @@ public:
 
     void waitUntilTurned(double degreesAmount) { waitUntilTurned(degrees(degreesAmount)); }
 
-    PID& lateralPid() { return lateralPid_; }
-    PID& angularPid() { return angularPid_; }
+    PID& lateralPid() { return static_cast<PidController&>(*fields_.lateral).pid(); }
+    PID& angularPid() { return static_cast<PidController&>(*fields_.angular).pid(); }
 
     void moveToPoint(Pose target, Time timeout, MoveToPointParams params = {}, bool async = true) {
         auto run = [=, this] { autumn::moveToPoint(target, timeout, params, settings()); };
@@ -214,8 +237,10 @@ public:
         out.leftMotors = drivetrain_.left;
         out.rightMotors = drivetrain_.right;
         out.trackWidth = inches(drivetrain_.trackWidthIn);
-        out.lateralPid = &lateralPid_;
-        out.angularPid = &angularPid_;
+        out.lateralPid = &lateralPid();
+        out.angularPid = &angularPid();
+        out.lateralController = dynamic_cast<ScalarController*>(fields_.lateral.get());
+        out.angularController = dynamic_cast<ScalarController*>(fields_.angular.get());
         out.maxVoltage = 12000.0;
         out.lateralSlew = slewFor(lateralSettings_);
         out.angularSlew = slewFor(angularSettings_);
@@ -241,6 +266,17 @@ public:
     }
 
 private:
+    Chassis(MotionFields fields, Drivetrain drivetrain, Odometry& odometry, ControllerSettings lateral,
+            ControllerSettings angular, OdomSensorSet sensors, ExpoDriveCurve throttle, ExpoDriveCurve steer)
+        : fields_(std::move(fields)),
+          drivetrain_(drivetrain),
+          odometry_(odometry),
+          throttle_(throttle),
+          steer_(steer),
+          lateralSettings_(lateral),
+          angularSettings_(angular),
+          sensors_(sensors) {}
+
     // LemLib expresses slew on the 0-127 command scale; motions run in millivolts.
     // A zero slew in LemLib means "unlimited", which is what 1e9 enforces here.
     static double slewFor(const ControllerSettings& controller) {
@@ -262,16 +298,14 @@ private:
         run();
     }
 
+    MotionFields fields_;
     Drivetrain drivetrain_;
     Odometry& odometry_;
     ExpoDriveCurve throttle_;
     ExpoDriveCurve steer_;
     ControllerSettings lateralSettings_;
     ControllerSettings angularSettings_;
-    PID lateralPid_;
-    PID angularPid_;
     OdomSensorSet sensors_;
-    TankDrivetrain tank_;
 };
 
 } // namespace autumn

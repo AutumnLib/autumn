@@ -1,6 +1,7 @@
 #pragma once
 
 #include "autumn/control/feedforward.hpp"
+#include "autumn/control/iscalar_controller.hpp"
 #include "autumn/control/pid.hpp"
 #include "autumn/util/filters.hpp"
 
@@ -20,10 +21,11 @@ public:
 // Most drive-side stages map a scalar error/setpoint to a scalar command.
 using ScalarController = Controller<double, double>;
 
-class PidController : public ScalarController {
+class PidController : public ScalarController, public IScalarController {
 public:
     explicit PidController(PID pid) : pid_(pid) {}
     double calculate(const double& error) override { return pid_.update(error); }
+    double calculate(double error) override { return pid_.update(error); }
     void reset() override { pid_.reset(); }
     PID& pid() { return pid_; }
 
