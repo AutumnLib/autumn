@@ -1,6 +1,7 @@
 #pragma once
 
 #include "autumn/motion/motion_fields.hpp"
+#include "autumn/util/units.hpp"
 
 #include <memory>
 
@@ -31,6 +32,9 @@ public:
 
     localization::Resolver* resolver();
     const localization::Resolver* resolver() const;
+
+    /** Poll wall-based relocalize until success or @p timeout (pre-auton reset UX). */
+    bool runPreAutonRelocalize(Time timeout);
 
 private:
     MotionFields fields_;

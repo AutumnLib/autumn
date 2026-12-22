@@ -649,3 +649,43 @@ TEST_CASE("rejected odom write keeps getPose aligned with odometry") {
     CHECK(odomX == doctest::Approx(reportedX).epsilon(0.05));
     CHECK(odomX < 0.5);
 }
+
+TEST_CASE("Motion runPreAutonRelocalize commits wall solve") {
+    pros::testing::resetClock();
+
+    autumn::localization::FieldConfig field{};
+    const autumn::localization::LocPose truth{-30.0f, -40.0f, 0.0f};
+
+    pros::Distance left(70);
+    pros::Distance front(71);
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &left, .dx = -5.0f, .dy = 0.0f, .dtheta = static_cast<float>(-M_PI / 2.0), .maxRange = 120.0f};
+    sensors[1] = {.sensor = &front, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f, .maxRange = 120.0f};
+
+    setSensorDistanceForPose(left, sensors[0], truth, field);
+    setSensorDistanceForPose(front, sensors[1], truth, field);
+
+    OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(odomCfg);
+    odom.reset(Pose{inches(truth.x + 2.0), inches(truth.y + 2.0), radians(truth.theta)});
+
+    autumn::localization::LocalizationConfig locCfg{};
+    locCfg.field = field;
+    locCfg.sensors = sensors;
+    locCfg.resolver.ekfPeriodMs = 5;
+    locCfg.resolver.mclPeriodMs = 1000;
+    locCfg.resolver.sensorStaleMs = 100000;
+
+    MotionFields fields;
+    fields.resolver = std::make_unique<autumn::localization::Resolver>();
+    fields.resolver->configure(locCfg, odom);
+    Motion motion(std::move(fields), &odom);
+    motion.start();
+
+    CHECK(motion.runPreAutonRelocalize(250_ms));
+    pros::delay(50);
+    motion.stop();
+
+    CHECK(motion.getPose().x.value() == doctest::Approx(truth.x).epsilon(0.75));
+    CHECK(motion.getPose().y.value() == doctest::Approx(truth.y).epsilon(0.75));
+}

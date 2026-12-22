@@ -1,6 +1,10 @@
 #include "autumn/motion/motion.hpp"
 
+#include "autumn/localization/math.hpp"
+#include "autumn/localization/relocalize.hpp"
 #include "autumn/motion/motion_handler.hpp"
+
+#include "pros/rtos.hpp"
 
 #include <utility>
 #include <vector>
@@ -83,6 +87,32 @@ Pose Motion::getPose() const {
         return fields_.resolver->getResolvedPose();
     }
     return odometry().getPose();
+}
+
+bool Motion::runPreAutonRelocalize(Time timeout) {
+    if (!started_ || fields_.resolver == nullptr) {
+        return false;
+    }
+    localization::Resolver& resolver = *fields_.resolver;
+    const localization::LocalizationConfig& cfg = resolver.config_;
+    constexpr float kMaxRelocalizeScore = 5.0f;
+    constexpr Time kPollInterval = 20_ms;
+    constexpr Time kPostCommitWait = 40_ms;
+
+    Time elapsed = 0_ms;
+    while (elapsed < timeout) {
+        const localization::LocPose seed = localization::fromAutumnPose(odometry().getPose());
+        const std::optional<localization::RelocalizeResult> solved =
+            localization::solveDirectWallPose(cfg.field, seed, cfg.sensors);
+        if (solved.has_value() && solved->valid && solved->score <= kMaxRelocalizeScore) {
+            resolver.resetFilters(localization::toAutumnPose(solved->pose));
+            pros::delay(static_cast<std::uint32_t>(to_milliseconds(kPostCommitWait)));
+            return true;
+        }
+        pros::delay(static_cast<std::uint32_t>(to_milliseconds(kPollInterval)));
+        elapsed = elapsed + kPollInterval;
+    }
+    return false;
 }
 
 } // namespace autumn
