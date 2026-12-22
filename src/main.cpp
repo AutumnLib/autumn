@@ -34,6 +34,7 @@ std::unique_ptr<pros::Task> poseDisplayTask;
 } // namespace
 
 void initialize() {
+    chassis.refreshMotionSettings();
     odometry.calibrateImu();
     chassis.start();
 
