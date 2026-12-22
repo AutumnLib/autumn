@@ -1,5 +1,6 @@
 #include "autumn/control/exit_condition.hpp"
 #include "autumn/motion/motion_math.hpp"
+#include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/move_to_point.hpp"
 
 #include "pros/rtos.hpp"
@@ -18,6 +19,10 @@ bool shouldExit(const MotionSettings&) { return motionCancelled() || pros::Task:
 
 void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSettings settings) {
     if (settings.leftMotors == nullptr || settings.rightMotors == nullptr || settings.poseGetter == nullptr) {
+        return;
+    }
+    if (profiledDriveReady(settings)) {
+        moveToPointProfiled(target, timeout, params, settings);
         return;
     }
 

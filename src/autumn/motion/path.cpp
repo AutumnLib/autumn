@@ -186,4 +186,72 @@ std::vector<double> planPathTimes(const PlannedPath& path, const std::vector<dou
     return times;
 }
 
+MotionProfile makeMotionProfile(double distanceIn, double maxSpeedIps, double maxAccelIps2, double startSpeedIps,
+                                double endSpeedIps) {
+    MotionProfile profile;
+    profile.distanceIn = distanceIn;
+    profile.maxSpeedIps = std::abs(maxSpeedIps);
+    profile.maxAccelIps2 = std::max(std::abs(maxAccelIps2), 1e-6);
+    const double distance = std::abs(distanceIn);
+    const double accel = profile.maxAccelIps2;
+    double v0 = std::min(std::abs(startSpeedIps), profile.maxSpeedIps);
+    double v1 = std::min(std::abs(endSpeedIps), profile.maxSpeedIps);
+    if (v0 * v0 - 2.0 * accel * distance > v1 * v1) {
+        v1 = std::sqrt(v0 * v0 - 2.0 * accel * distance);
+    }
+    if (v1 * v1 - 2.0 * accel * distance > v0 * v0) {
+        v1 = std::sqrt(v0 * v0 + 2.0 * accel * distance);
+    }
+    double peak = std::min(profile.maxSpeedIps, std::sqrt((2.0 * accel * distance + v0 * v0 + v1 * v1) / 2.0));
+    peak = std::max(peak, std::max(v0, v1));
+    profile.startSpeedIps = v0;
+    profile.endSpeedIps = v1;
+    profile.peakSpeedIps = peak;
+    profile.accelTimeSec = (peak - v0) / accel;
+    profile.decelTimeSec = (peak - v1) / accel;
+    const double accelDistance = (peak * peak - v0 * v0) / (2.0 * accel);
+    const double decelDistance = (peak * peak - v1 * v1) / (2.0 * accel);
+    const double cruiseDistance = std::max(0.0, distance - accelDistance - decelDistance);
+    profile.cruiseTimeSec = peak > 1e-9 ? cruiseDistance / peak : 0.0;
+    profile.totalTimeSec = profile.accelTimeSec + profile.cruiseTimeSec + profile.decelTimeSec;
+    return profile;
+}
+
+void motionProfileAt(const MotionProfile& profile, double timeSec, double& positionIn, double& speedIps,
+                     double& accelIps2) {
+    const double sign = profile.distanceIn < 0.0 ? -1.0 : 1.0;
+    const double accel = profile.maxAccelIps2;
+    const double v0 = profile.startSpeedIps;
+    const double peak = profile.peakSpeedIps;
+    const double accelDistance = (peak * peak - v0 * v0) / (2.0 * accel);
+    const double cruiseDistance = peak * profile.cruiseTimeSec;
+
+    if (timeSec <= 0.0) {
+        positionIn = 0.0;
+        speedIps = v0;
+        accelIps2 = profile.accelTimeSec > 0.0 ? accel : 0.0;
+    } else if (timeSec < profile.accelTimeSec) {
+        positionIn = v0 * timeSec + 0.5 * accel * timeSec * timeSec;
+        speedIps = v0 + accel * timeSec;
+        accelIps2 = accel;
+    } else if (timeSec < profile.accelTimeSec + profile.cruiseTimeSec) {
+        positionIn = accelDistance + peak * (timeSec - profile.accelTimeSec);
+        speedIps = peak;
+        accelIps2 = 0.0;
+    } else if (timeSec < profile.totalTimeSec) {
+        const double into = timeSec - profile.accelTimeSec - profile.cruiseTimeSec;
+        positionIn = accelDistance + cruiseDistance + peak * into - 0.5 * accel * into * into;
+        speedIps = peak - accel * into;
+        accelIps2 = -accel;
+    } else {
+        positionIn = std::abs(profile.distanceIn);
+        speedIps = profile.endSpeedIps;
+        accelIps2 = 0.0;
+    }
+
+    positionIn *= sign;
+    speedIps *= sign;
+    accelIps2 *= sign;
+}
+
 } // namespace autumn

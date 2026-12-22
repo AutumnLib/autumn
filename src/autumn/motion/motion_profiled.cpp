@@ -1,0 +1,155 @@
+#include "autumn/motion/motion_profiled.hpp"
+
+#include "autumn/control/velocity_drive.hpp"
+#include "autumn/motion/motion_math.hpp"
+#include "autumn/motion/path.hpp"
+
+#include "pros/rtos.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace autumn {
+
+bool profiledDriveReady(const MotionSettings& settings) {
+    return settings.driveFeedforward != nullptr && settings.leftVelocityPid != nullptr &&
+           settings.rightVelocityPid != nullptr && settings.leftMotors != nullptr && settings.rightMotors != nullptr;
+}
+
+double profileMaxSpeedIps(const MotionSettings& settings, double requestedIps) {
+    if (requestedIps > 0.0) {
+        return requestedIps;
+    }
+    if (settings.profileMaxSpeedIps > 0.0) {
+        return settings.profileMaxSpeedIps;
+    }
+    const Feedforward& ff = *settings.driveFeedforward;
+    if (ff.kV() > 1e-9) {
+        return std::max(0.0, (settings.maxVoltage - ff.kS()) / ff.kV() * 0.8);
+    }
+    return 48.0;
+}
+
+void moveToPointProfiled(Pose target, Time timeout, MoveToPointParams params, MotionSettings settings) {
+    if (settings.poseGetter == nullptr || !profiledDriveReady(settings)) {
+        return;
+    }
+
+    const Pose initial = settings.poseGetter();
+    target.theta = initial.angleTo(target);
+    const double totalDistance = to_inches(initial.distance(target));
+    if (totalDistance < 1e-3) {
+        return;
+    }
+
+    const double direction = params.reversed ? -1.0 : 1.0;
+    const double headingTarget = to_degrees(target.theta) + (params.reversed ? 180.0 : 0.0);
+    const double speedScale = params.maxLateralSpeed.value() > 0.0 ? params.maxLateralSpeed.value() : 1.0;
+    const double maxSpeed = profileMaxSpeedIps(settings, 0.0) * speedScale;
+    const MotionProfile profile =
+        makeMotionProfile(direction * totalDistance, maxSpeed, settings.profileMaxAccelIps2, 0.0, 0.0);
+
+    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors);
+    const std::uint32_t startMs = pros::millis();
+    std::uint32_t prevTick = startMs;
+
+    while (!motionCancelled() && pros::Task::notify_take(true, 0) == 0) {
+        if (pros::millis() - startMs > static_cast<std::uint32_t>(to_milliseconds(timeout))) {
+            break;
+        }
+
+        const double timeSec = (pros::millis() - startMs) / 1000.0;
+        double plannedPosition = 0.0;
+        double plannedSpeed = 0.0;
+        double plannedAccel = 0.0;
+        motionProfileAt(profile, timeSec, plannedPosition, plannedSpeed, plannedAccel);
+
+        const Pose pose = settings.poseGetter();
+        const double remaining = to_inches(pose.distance(target));
+        const double traveled = direction * (totalDistance - remaining);
+        const double positionError = plannedPosition - traveled;
+
+        if (timeSec >= profile.totalTimeSec &&
+            (std::abs(positionError) < 0.5 || timeSec > profile.totalTimeSec + 0.75 || remaining < to_inches(params.earlyExitRange))) {
+            break;
+        }
+
+        const double headingError = headingErrorDeg(headingTarget, to_degrees(pose.theta), TurnDirection::Auto);
+        const double speedCommand = plannedSpeed + settings.profileLinearPositionGain * positionError;
+        const double turnCommand = settings.profileHeadingHoldGain * headingError;
+
+        driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, speedCommand + turnCommand,
+                         speedCommand - turnCommand, plannedAccel, plannedAccel, settings);
+        pros::Task::delay_until(&prevTick, 10);
+    }
+
+    tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, 0.0);
+}
+
+void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSettings settings, SwingSide* lockedSide) {
+    if (settings.poseGetter == nullptr || !profiledDriveReady(settings)) {
+        return;
+    }
+
+    pros::MotorGroup* heldMotors = nullptr;
+    pros::motor_brake_mode_e_t previousBrakeMode = pros::E_MOTOR_BRAKE_COAST;
+    if (lockedSide != nullptr) {
+        heldMotors = (*lockedSide == SwingSide::Left) ? settings.leftMotors : settings.rightMotors;
+        previousBrakeMode = heldMotors->get_brake_mode();
+        heldMotors->set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+    }
+
+    const Pose startPose = settings.poseGetter();
+    const double startHeading = to_degrees(startPose.theta);
+    const double deltaDeg = headingErrorDeg(to_degrees(target), startHeading, params.direction);
+    const double maxRate = params.maxSpeed.value() > 0.0 ? params.maxSpeed.value() * settings.profileTurnSpeedDegPerSec
+                                                       : settings.profileTurnSpeedDegPerSec;
+    const MotionProfile profile = makeMotionProfile(deltaDeg, maxRate, settings.profileTurnAccelDegPerSec2, 0.0, 0.0);
+    const double halfTrack = to_inches(settings.trackWidth) / 2.0;
+
+    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors);
+    const std::uint32_t startMs = pros::millis();
+    std::uint32_t prevTick = startMs;
+
+    while (!motionCancelled() && pros::Task::notify_take(true, 0) == 0) {
+        if (pros::millis() - startMs > static_cast<std::uint32_t>(to_milliseconds(timeout))) {
+            break;
+        }
+
+        const double timeSec = (pros::millis() - startMs) / 1000.0;
+        double plannedAngle = 0.0;
+        double plannedRate = 0.0;
+        double plannedAccel = 0.0;
+        motionProfileAt(profile, timeSec, plannedAngle, plannedRate, plannedAccel);
+
+        const double heading = to_degrees(settings.poseGetter().theta);
+        const double shortestError = headingErrorDeg(to_degrees(target), heading, TurnDirection::Auto);
+        if (timeSec >= profile.totalTimeSec &&
+            (std::abs(shortestError) < 1.0 || timeSec > profile.totalTimeSec + 0.75)) {
+            break;
+        }
+
+        const double rateCommand = plannedRate + settings.profileAngularPositionGain * (startHeading + plannedAngle - heading);
+        const double wheelSpeed = rateCommand * M_PI / 180.0 * halfTrack;
+        const double wheelAccel = plannedAccel * M_PI / 180.0 * halfTrack;
+
+        if (lockedSide == nullptr) {
+            driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, wheelSpeed, -wheelSpeed, wheelAccel,
+                             -wheelAccel, settings);
+        } else if (*lockedSide == SwingSide::Left) {
+            driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, 0.0, -wheelSpeed, 0.0, -wheelAccel,
+                             settings);
+        } else {
+            driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, wheelSpeed, 0.0, wheelAccel, 0.0, settings);
+        }
+
+        pros::Task::delay_until(&prevTick, 10);
+    }
+
+    if (heldMotors != nullptr) {
+        heldMotors->set_brake_mode(previousBrakeMode);
+    }
+    tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, 0.0);
+}
+
+} // namespace autumn

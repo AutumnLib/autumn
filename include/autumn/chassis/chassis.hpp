@@ -126,6 +126,14 @@ public:
     // Refresh Motion-owned settings from this facade (motors, PIDs, settle windows).
     void refreshMotionSettings() { seedMotionSettings(); }
 
+    void setProfiledDrive(Feedforward feedforward, PID leftVelocityPid, PID rightVelocityPid) {
+        driveFeedforward_ = feedforward;
+        leftVelocityPid_ = leftVelocityPid;
+        rightVelocityPid_ = rightVelocityPid;
+        profiledDriveWired_ = true;
+        refreshMotionSettings();
+    }
+
     void start() { motion_.start(); }
     void stop() { motion_.stop(); }
 
@@ -287,6 +295,11 @@ public:
             out.angularLargeSettleError = degrees(angularSettings_.largeError);
             out.angularLargeSettleTime = milliseconds(angularSettings_.largeErrorTimeoutMs);
         }
+        if (profiledDriveWired_) {
+            out.driveFeedforward = &driveFeedforward_;
+            out.leftVelocityPid = &leftVelocityPid_;
+            out.rightVelocityPid = &rightVelocityPid_;
+        }
         return out;
     }
 
@@ -364,6 +377,10 @@ private:
     ControllerSettings lateralSettings_;
     ControllerSettings angularSettings_;
     OdomSensorSet sensors_;
+    Feedforward driveFeedforward_{};
+    PID leftVelocityPid_{0.03, 0.0, 0.0, 0.0, false};
+    PID rightVelocityPid_{0.03, 0.0, 0.0, 0.0, false};
+    bool profiledDriveWired_ = false;
 };
 
 } // namespace autumn

@@ -1,5 +1,6 @@
 #include "autumn/control/exit_condition.hpp"
 #include "autumn/motion/motion_math.hpp"
+#include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/turn_to.hpp"
 
 #include "pros/rtos.hpp"
@@ -16,6 +17,10 @@ bool shouldExit(const MotionSettings&) { return motionCancelled() || pros::Task:
 
 void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings settings, SwingSide* locked) {
     if (settings.leftMotors == nullptr || settings.rightMotors == nullptr || settings.poseGetter == nullptr) {
+        return;
+    }
+    if (profiledDriveReady(settings) && locked == nullptr) {
+        turnProfiled(target, timeout, params, settings, nullptr);
         return;
     }
 
