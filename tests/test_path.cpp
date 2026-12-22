@@ -81,3 +81,17 @@ TEST_CASE("planPathSpeeds on straight path respects accel and terminal speeds") 
     CHECK(accelOk);
     CHECK(top <= 60.0 + 1e-9);
 }
+
+TEST_CASE("ramsete matches RW reference behavior") {
+    double speed = 0.0;
+    double turn = 0.0;
+    ramsete(0.0, 10.0, 0.0, 0.0, 10.0, 0.0, 40.0, 0.2, speed, turn);
+    CHECK(speed == doctest::Approx(40.0));
+    CHECK(turn == doctest::Approx(0.2));
+
+    ramsete(2.0, 10.0, 0.0, 0.0, 10.0, 0.0, 40.0, 0.0, speed, turn);
+    CHECK(turn < 0.0);
+
+    ramsete(0.0, 6.0, 0.0, 0.0, 10.0, 0.0, 40.0, 0.0, speed, turn);
+    CHECK(speed > 40.0);
+}

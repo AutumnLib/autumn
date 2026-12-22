@@ -1,6 +1,7 @@
 #pragma once
 
 #include "autumn/motion/motion_common.hpp"
+#include "autumn/motion/path.hpp"
 #include "autumn/util/asset.hpp"
 #include "autumn/util/pose.hpp"
 #include "autumn/util/units.hpp"
@@ -25,5 +26,8 @@ struct FollowParams {
 std::vector<PathPoint> parsePathAsset(const asset& pathAsset);
 void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reversed, FollowParams params,
             MotionSettings settings);
+
+void followPlannedRamsete(const PlannedPath& path, Time timeout, bool reversed, bool exitAtEnd,
+                          MotionSettings settings);
 
 } // namespace autumn
