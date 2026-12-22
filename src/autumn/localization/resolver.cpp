@@ -58,6 +58,16 @@ void stripHeadingFromMeasurement(LocPose& pose, Mat3& covariance, float trustedH
     covariance.m[2][2] = std::max(covariance.m[2][2], kPlanarRangeHeadingVariance);
 }
 
+void scaleMclPlanarMeasurementCovariance(Mat3& covariance, float scale) {
+    if (scale <= 1.0f) {
+        return;
+    }
+    covariance.m[0][0] *= scale;
+    covariance.m[0][1] *= scale;
+    covariance.m[1][0] *= scale;
+    covariance.m[1][1] *= scale;
+}
+
 LocPose refineWithLocalGrid(const LocPose& seed, const LocPose& ekfPose, const Mat3& covariance, EKF& ekf,
                             const ResolverConfig& fusion) {
     if (!fusion.enableLocalGridRefine) {
@@ -393,9 +403,13 @@ void resolverTask(void*) {
                     refineWithLocalGrid(correctionPose, ekfPose, correctionCovariance, s.ekf, s.config.resolver);
             }
 
+            Mat3 ekfMeasurementCovariance = correctionCovariance;
+            scaleMclPlanarMeasurementCovariance(ekfMeasurementCovariance,
+                                                s.config.resolver.mclMeasurementCovarianceScale);
+
             if (rawMeas.valid && rawMeas.activeSensors >= 2) {
-                stripHeadingFromMeasurement(correctionPose, correctionCovariance, ekfPose.theta);
-                nis = s.ekf.innovationNISPlanar(correctionPose, correctionCovariance);
+                stripHeadingFromMeasurement(correctionPose, ekfMeasurementCovariance, ekfPose.theta);
+                nis = s.ekf.innovationNISPlanar(correctionPose, ekfMeasurementCovariance);
                 measurementPoseDelta = correctionPose.distance(ekfPose);
 
                 const bool candidateAgrees = s.haveCandidatePose &&
@@ -444,14 +458,14 @@ void resolverTask(void*) {
                 rejectMask |= kRejectNis;
             }
 
-            if (!isFiniteLocPose(correctionPose) || !isFiniteMat3(correctionCovariance)) {
+            if (!isFiniteLocPose(correctionPose) || !isFiniteMat3(ekfMeasurementCovariance)) {
                 rejectMask |= kRejectReadiness;
             }
             if (rejectMask == 0) {
                 const LocPose ekfBefore = s.ekf.state();
                 const Mat3 covBefore = s.ekf.covariance();
                 const float trustedHeading = ekfPose.theta;
-                s.ekf.update(correctionPose, correctionCovariance);
+                s.ekf.update(correctionPose, ekfMeasurementCovariance);
                 LocPose ekfAfter = s.ekf.state();
                 Mat3 covAfter = s.ekf.covariance();
                 ekfAfter.theta = trustedHeading;
