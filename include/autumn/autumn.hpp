@@ -34,6 +34,7 @@
 #include "autumn/localization/tracking_wheel.hpp"
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/path.hpp"
+#include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_fields.hpp"
 #include "autumn/motion/motion.hpp"

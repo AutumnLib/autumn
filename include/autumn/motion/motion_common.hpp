@@ -23,6 +23,13 @@ struct MotionSettings {
     PID* leftVelocityPid = nullptr;
     PID* rightVelocityPid = nullptr;
     Feedforward* driveFeedforward = nullptr;
+    double profileMaxSpeedIps = 0.0;
+    double profileMaxAccelIps2 = 100.0;
+    double profileTurnSpeedDegPerSec = 360.0;
+    double profileTurnAccelDegPerSec2 = 1200.0;
+    double profileLinearPositionGain = 5.0;
+    double profileAngularPositionGain = 6.0;
+    double profileHeadingHoldGain = 0.8;
     // Optional composable pipeline. When non-null a motion may route its scalar
     // error through these instead of the raw PID pointers above. Null keeps the
     // default inline behavior for back-compat.

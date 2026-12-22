@@ -33,4 +33,23 @@ std::vector<double> planPathSpeeds(const PlannedPath& path, double maxSpeedIps, 
 
 std::vector<double> planPathTimes(const PlannedPath& path, const std::vector<double>& speedsIps);
 
+struct MotionProfile {
+    double distanceIn = 0.0;
+    double maxSpeedIps = 0.0;
+    double maxAccelIps2 = 0.0;
+    double startSpeedIps = 0.0;
+    double endSpeedIps = 0.0;
+    double peakSpeedIps = 0.0;
+    double accelTimeSec = 0.0;
+    double cruiseTimeSec = 0.0;
+    double decelTimeSec = 0.0;
+    double totalTimeSec = 0.0;
+};
+
+MotionProfile makeMotionProfile(double distanceIn, double maxSpeedIps, double maxAccelIps2, double startSpeedIps = 0.0,
+                                double endSpeedIps = 0.0);
+
+void motionProfileAt(const MotionProfile& profile, double timeSec, double& positionIn, double& speedIps,
+                     double& accelIps2);
+
 } // namespace autumn
