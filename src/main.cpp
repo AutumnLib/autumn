@@ -5,46 +5,74 @@
 #include "templates/config.hpp"
 #include "templates/driver.hpp"
 
+#include <cstdio>
+#include <memory>
+#include <vector>
+
 namespace {
 
 TemplateConfig templateConfig;
-autumn::AutumnContext<TemplateConfig> autumnContext{templateConfig};
 autumn::Odometry odometry{autumn::Odometry::configFrom(templateConfig)};
 
-autumn::ContextChassis<TemplateConfig> chassis = autumn::ContextChassis<TemplateConfig>::Builder()
-                                               .context(autumnContext)
-                                               .odometry(odometry)
-                                               .leftMotors(templateConfig.leftMotors)
-                                               .rightMotors(templateConfig.rightMotors)
-                                               .throttleCurve(templateConfig.throttleCurve)
-                                               .steerCurve(templateConfig.steerCurve)
-                                               .build();
+autumn::Chassis chassis(
+    autumn::Drivetrain{&templateConfig.leftMotors, &templateConfig.rightMotors, templateConfig.drivetrain.trackWidthIn,
+                       templateConfig.drivetrain.wheelDiameterIn, 2.0},
+    autumn::controllerSettingsFrom(templateConfig.pidDefaults.lateral),
+    autumn::controllerSettingsFrom(templateConfig.pidDefaults.angular),
+    autumn::OdomSensorSet{&templateConfig.verticalTracker, nullptr, &templateConfig.horizontalTracker, nullptr,
+                          &templateConfig.imu},
+    odometry, templateConfig.throttleCurve, templateConfig.steerCurve);
 
-TemplateAuto templateAuto{autumnContext, chassis};
-TemplateDriver templateDriver{autumnContext, chassis};
+TemplateAuto templateAuto{chassis};
+TemplateDriver templateDriver{templateConfig, chassis};
 
 autumn::AutonSelector autonSelector;
 
-autumn::Autumn<TemplateConfig, TemplateAuto, TemplateDriver>& autumnInstance() {
-    static autumn::Autumn<TemplateConfig, TemplateAuto, TemplateDriver> instance{
-        templateConfig, autumnContext, templateAuto, templateDriver, chassis, odometry, autonSelector,
-    };
-    return instance;
-}
+std::vector<std::unique_ptr<pros::Task>> driverTasks;
+std::unique_ptr<pros::Task> poseDisplayTask;
 
 } // namespace
 
 void initialize() {
-    // LVGL owns the brain screen. Do not call pros::lcd::initialize() here —
-    // that installs LLEMU on the same active screen and fights the selector.
-    // Use AutonSelector::showLlemuMenu() only if you intentionally drop LVGL.
-    autumnInstance().initialize();
+    odometry.calibrateImu();
+    odometry.start();
+
+    for (const auto& route : templateAuto.getRoutes().routes) {
+        autonSelector.addRoutine(route.name, route.routine);
+    }
+    autonSelector.showLvglMenu();
+
+    poseDisplayTask = std::make_unique<pros::Task>([] {
+        char buffer[64];
+        while (true) {
+            const auto pose = chassis.getPose();
+            std::snprintf(buffer, sizeof(buffer), "X: %.2f Y: %.2f Theta: %.1f", autumn::to_inches(pose.x),
+                          autumn::to_inches(pose.y), autumn::to_degrees(pose.theta));
+            autonSelector.setPoseText(buffer);
+            pros::delay(50);
+        }
+    });
 }
 
-void disabled() { autumnInstance().disabled(); }
+void disabled() {}
 
-void competition_initialize() { autumnInstance().competitionInitialize(); }
+void competition_initialize() {}
 
 void autonomous() { autonSelector.runSelected(autonSelector.selectedIndex()); }
 
-void opcontrol() { autumnInstance().opcontrol(); }
+void opcontrol() {
+    templateDriver.onStart();
+
+    for (const auto& task : templateDriver.tasks()) {
+        driverTasks.push_back(std::make_unique<pros::Task>(task));
+    }
+
+    templateDriver.run();
+
+    for (auto& task : driverTasks) {
+        task->remove();
+    }
+    driverTasks.clear();
+
+    templateDriver.onEnd();
+}

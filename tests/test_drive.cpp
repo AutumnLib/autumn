@@ -1,10 +1,8 @@
 #include "support.hpp"
 #include "doctest.h"
 
-#include "autumn/chassis/context_chassis.hpp"
+#include "autumn/chassis/chassis.hpp"
 #include "autumn/chassis/drive_curve.hpp"
-#include "autumn/core/abstract_config.hpp"
-#include "autumn/core/context.hpp"
 #include "autumn/motion/motion_common.hpp"
 
 #include "pros/imu.hpp"
@@ -16,20 +14,18 @@ using namespace autumn;
 
 namespace {
 
-struct DriveConfig : AbstractConfig {};
-
 struct DriveRig {
-    DriveConfig config{};
-    AutumnContext<DriveConfig> context{config};
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
     pros::Imu imu{3};
-    Odometry odometry;
-    ContextChassis<DriveConfig> chassis;
-
-    DriveRig()
-        : odometry(OdomConfig{}),
-          chassis(context, odometry, left, right, ExpoDriveCurve(0, 0, 1.0), ExpoDriveCurve(0, 0, 1.0)) {}
+    Odometry odometry{OdomConfig{}};
+    Chassis chassis{Drivetrain{&left, &right, 10.5, 4.0, 2.0},
+                    ControllerSettings{},
+                    ControllerSettings{},
+                    OdomSensorSet{.imu = &imu},
+                    odometry,
+                    ExpoDriveCurve(0, 0, 1.0),
+                    ExpoDriveCurve(0, 0, 1.0)};
 };
 
 } // namespace
@@ -45,14 +41,8 @@ TEST_CASE("ExpoDriveCurve maps a full stick to full scale") {
 }
 
 TEST_CASE("ExpoDriveCurve deliberately diverges from the LemLib 0.5.6 shape") {
-    // This is documented as intentional in docs/index.md. LemLib's curve stays
-    // near minOutput even at full deflection; Autumn maps full stick to full
-    // scale. The test pins the divergence so it cannot change silently, and pins
-    // the properties a driver actually relies on: monotonic, and continuous at
-    // the deadband edge.
     ExpoDriveCurve curve(3, 10, 1.019);
     CHECK(curve.curve(127.0) == autumn::test::absApprox(127.0, 0.01));
-    // LemLib 0.5.6 with the same arguments returns about 10.9 here.
     CHECK(curve.curve(127.0) > 60.0);
     CHECK(curve.curve(3.0) == doctest::Approx(0.0));
     double previous = 0.0;
@@ -61,7 +51,6 @@ TEST_CASE("ExpoDriveCurve deliberately diverges from the LemLib 0.5.6 shape") {
         CHECK(output >= previous);
         previous = output;
     }
-    // Jump straight past the deadband lands near minOutput, not at full scale.
     CHECK(curve.curve(4.0) < 20.0);
     CHECK(curve.curve(4.0) >= 10.0);
 }
@@ -99,20 +88,7 @@ TEST_CASE("tankDrive of a full-scale command reaches the motor in millivolts") {
     CHECK(right.commandedVoltage() == -12000);
 }
 
-TEST_CASE("ContextChassis builder rejects a missing dependency and accepts a complete one") {
-    DriveConfig config;
-    AutumnContext<DriveConfig> context(config);
-    Odometry odometry(OdomConfig{});
-    pros::MotorGroup left{1};
-    pros::MotorGroup right{2};
-
-    using ChassisType = ContextChassis<DriveConfig>;
-    CHECK_THROWS_AS(ChassisType::Builder{}.odometry(odometry).leftMotors(left).rightMotors(right).build(),
-                    std::logic_error);
-    CHECK_NOTHROW(ChassisType::Builder{}
-                      .context(context)
-                      .odometry(odometry)
-                      .leftMotors(left)
-                      .rightMotors(right)
-                      .build());
+TEST_CASE("Chassis motion settings use millivolts") {
+    DriveRig rig;
+    CHECK(rig.chassis.settings().maxVoltage == 12000.0);
 }

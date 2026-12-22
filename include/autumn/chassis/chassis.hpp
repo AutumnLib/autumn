@@ -13,6 +13,8 @@
 #include "pros/motor_group.hpp"
 #include "pros/rtos.hpp"
 
+#include <cstdint>
+
 namespace autumn {
 
 // Plain-struct chassis. AutumnContext is not required.
@@ -43,6 +45,10 @@ struct OdomSensorSet {
     TrackingWheel* horizontal2 = nullptr;
     pros::Imu* imu = nullptr;
 };
+
+inline ControllerSettings controllerSettingsFrom(const PID& pid, double slew = 0.0) {
+    return ControllerSettings{pid.kP(), pid.kI(), pid.kD(), pid.windupRange(), 0.0, 0.0, 0.0, 0.0, slew};
+}
 
 class Chassis {
 public:
@@ -80,6 +86,42 @@ public:
         setPose(Pose(xInches, yInches, headingDegrees));
     }
 
+    void calibrateImu() { odometry_.calibrateImu(); }
+
+    void arcade(double forward, double turn) {
+        arcadeDrive(*drivetrain_.left, *drivetrain_.right, throttle_.curve(forward), steer_.curve(turn));
+    }
+
+    void curvature(double forward, double turn) {
+        const double f = throttle_.curve(forward);
+        const double t = steer_.curve(turn);
+        double leftOut = 0.0;
+        double rightOut = 0.0;
+        if (std::abs(f) < 1e-3) {
+            leftOut = t;
+            rightOut = -t;
+        } else {
+            leftOut = f + std::abs(f) * t / 127.0;
+            rightOut = f - std::abs(f) * t / 127.0;
+        }
+        driveScaled(*drivetrain_.left, *drivetrain_.right, (leftOut + rightOut) / 2.0, (leftOut - rightOut) / 2.0,
+                    127.0);
+    }
+
+    void waitUntilPoint(Pose target, Length radius) {
+        motion_handler::waitUntilPoint(target, radius, [this] { return getPose(); });
+    }
+
+    void waitUntilPoint(double xInches, double yInches, double radiusInches) {
+        waitUntilPoint(Pose(xInches, yInches), inches(radiusInches));
+    }
+
+    void waitUntilDistance(Length distance) {
+        motion_handler::waitUntilDistance(distance, [this] { return getPose(); });
+    }
+
+    void waitUntilDistance(double distanceInches) { waitUntilDistance(inches(distanceInches)); }
+
     bool isInMotion() const { return motion_handler::isMoving(); }
     void cancelMotion() { motion_handler::cancel(); }
     void cancelAllMotions() { motion_handler::cancel(); }
@@ -105,6 +147,11 @@ public:
         runOrDispatch(run, async);
     }
 
+    void moveToPoint(double xInches, double yInches, std::uint32_t timeoutMs, MoveToPointParams params = {},
+                     bool async = true) {
+        moveToPoint(Pose(xInches, yInches), milliseconds(timeoutMs), params, async);
+    }
+
     void moveToPose(Pose target, Time timeout, MoveToPoseParams params = {}, bool async = true) {
         // LemLib: a zero drift in the params means "use the drivetrain value", so
         // only fill it in when the caller left it unset.
@@ -118,6 +165,10 @@ public:
     void turnToHeading(Angle target, Time timeout, TurnToParams params = {}, bool async = true) {
         auto run = [=, this] { autumn::turnToHeading(target, timeout, params, settings()); };
         runOrDispatch(run, async);
+    }
+
+    void turnToHeading(double headingDegrees, std::uint32_t timeoutMs, TurnToParams params = {}, bool async = true) {
+        turnToHeading(degrees(headingDegrees), milliseconds(timeoutMs), params, async);
     }
 
     void turnToPoint(Pose target, Time timeout, TurnToParams params = {}, bool async = true) {
@@ -139,6 +190,11 @@ public:
                 bool async = true) {
         auto run = [=, this] { autumn::follow(path, lookahead, timeout, reversed, params, settings()); };
         runOrDispatch(run, async);
+    }
+
+    void follow(const asset& path, double lookaheadInches, std::uint32_t timeoutMs, bool reversed = false,
+                FollowParams params = {}, bool async = true) {
+        follow(path, inches(lookaheadInches), milliseconds(timeoutMs), reversed, params, async);
     }
 
     // The MotionSettings this facade hands to each motion. Public so a caller can

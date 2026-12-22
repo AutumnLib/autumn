@@ -1,19 +1,17 @@
 #pragma once
 
-#include "autumn/chassis/context_chassis.hpp"
-#include "autumn/core/abstract_autonomous.hpp"
-#include "autumn/core/context.hpp"
+#include "autumn/chassis/chassis.hpp"
+#include "autumn/core/auton_routes.hpp"
 #include "autumn/util/asset.hpp"
 #include "config.hpp"
 
 extern asset example_txt;
 
-class TemplateAuto : public autumn::AbstractAutonomous<TemplateConfig> {
+class TemplateAuto {
 public:
-    explicit TemplateAuto(autumn::AutumnContext<TemplateConfig>& context, autumn::ContextChassis<TemplateConfig>& chassis)
-        : AbstractAutonomous(context), chassis_(chassis) {}
+    explicit TemplateAuto(autumn::Chassis& chassis) : chassis_(chassis) {}
 
-    autumn::AutonRouteList getRoutes() override {
+    autumn::AutonRouteList getRoutes() {
         autumn::AutonRouteList routes;
         routes.add("Default", [this] { defaultAuto(); });
         routes.add("Skills", [this] { skillsAuto(); });
@@ -48,11 +46,9 @@ private:
 
     void skillsAuto() {
         chassis_.setPose(0, 0, 0);
-        // LTV unicycle tracking is deferred. follow() is pure pursuit.
-        // Boomerang is chassis_.moveToPose, not a follow mode.
         chassis_.follow(example_txt, 15, 6000, false);
         chassis_.waitUntilDone();
     }
 
-    autumn::ContextChassis<TemplateConfig>& chassis_;
+    autumn::Chassis& chassis_;
 };

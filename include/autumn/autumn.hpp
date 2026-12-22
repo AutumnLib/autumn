@@ -1,8 +1,8 @@
 #pragma once
 
 #include "autumn/chassis/chassis.hpp"
-#include "autumn/chassis/context_chassis.hpp"
 #include "autumn/chassis/drive_curve.hpp"
+#include "autumn/config.hpp"
 #include "autumn/control/controller.hpp"
 #include "autumn/control/differential_drive_kinematics.hpp"
 #include "autumn/control/exit_condition.hpp"
@@ -10,12 +10,7 @@
 #include "autumn/control/ltv_unicycle_controller.hpp"
 #include "autumn/control/pid.hpp"
 #include "autumn/control/velocity_drive.hpp"
-#include "autumn/core/abstract_autonomous.hpp"
-#include "autumn/core/abstract_config.hpp"
-#include "autumn/core/abstract_driver.hpp"
 #include "autumn/core/auton_routes.hpp"
-#include "autumn/core/context.hpp"
-#include "autumn/core/robot.hpp"
 #include "autumn/logging/error_codes.hpp"
 #include "autumn/logging/logger.hpp"
 #include "autumn/logging/sinks.hpp"
