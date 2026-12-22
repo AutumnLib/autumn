@@ -35,7 +35,6 @@
 #include "autumn/motion/profile/trapezoid_profile.hpp"
 #include "autumn/motion/turn_to.hpp"
 #include "autumn/telemetry/sysid.hpp"
-#include "autumn/telemetry/telemetry.hpp"
 #include "autumn/ui/auton_selector.hpp"
 #include "autumn/util/asset.hpp"
 #include "autumn/util/filters.hpp"
