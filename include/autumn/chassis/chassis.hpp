@@ -4,8 +4,8 @@
 #include "autumn/chassis/tank_drivetrain.hpp"
 #include "autumn/control/controller.hpp"
 #include "autumn/control/pid.hpp"
+#include "autumn/motion/motion.hpp"
 #include "autumn/motion/motion_fields.hpp"
-#include "autumn/localization/odometry.hpp"
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_handler.hpp"
@@ -91,30 +91,36 @@ public:
                   sensors, throttle, steer) {}
 
     explicit Chassis(MotionFields parts)
-        : fields_(std::move(parts)),
-          drivetrain_({.left = fields_.settings.leftMotors,
-                       .right = fields_.settings.rightMotors,
-                       .trackWidthIn = to_inches(fields_.settings.trackWidth),
+        : motion_(std::move(parts)),
+          drivetrain_({.left = motion_.settings().leftMotors,
+                       .right = motion_.settings().rightMotors,
+                       .trackWidthIn = to_inches(motion_.settings().trackWidth),
                        .wheelDiameterIn = 4.0,
                        .horizontalDrift = 2.0}),
-          odometry_(*fields_.odometry),
           throttle_{},
           steer_{},
           lateralSettings_{},
           angularSettings_{},
           sensors_{} {}
 
-    Pose getPose() const { return odometry_.getPose(); }
-    void setPose(const Pose& pose) { odometry_.setPose(pose); }
+    Pose getPose() const { return motion_.getPose(); }
+    void setPose(const Pose& pose) {
+        motion_.odometry().setPose(pose);
+        if (localization::Resolver* resolver = motion_.resolver(); resolver != nullptr && resolver->isRunning()) {
+            resolver->syncPose(pose);
+        }
+    }
     void setPose(double xInches, double yInches, double headingDegrees = 0.0) {
         setPose(Pose(xInches, yInches, headingDegrees));
     }
 
-    void calibrateImu() { odometry_.calibrateImu(); }
+    void calibrateImu() { motion_.odometry().calibrateImu(); }
+    void start() { motion_.start(); }
+    void stop() { motion_.stop(); }
 
     void arcade(double forward, double turn) {
         constexpr double stickToMv = 12000.0 / 127.0;
-        fields_.drivetrain->setVoltage(
+        motion_.drivetrain().setVoltage(
             ChassisVoltageCommand{throttle_.curve(forward) * stickToMv, 0.0, steer_.curve(turn) * stickToMv});
     }
 
@@ -131,14 +137,14 @@ public:
             rightOut = f - std::abs(f) * t / 127.0;
         }
         constexpr double stickToMv = 12000.0 / 127.0;
-        fields_.drivetrain->setVoltage(ChassisVoltageCommand{
+        motion_.drivetrain().setVoltage(ChassisVoltageCommand{
             (leftOut + rightOut) / 2.0 * stickToMv,
             0.0,
             (leftOut - rightOut) / 2.0 * stickToMv,
         });
     }
 
-    IDrivetrain& drivetrainInterface() { return *fields_.drivetrain; }
+    IDrivetrain& drivetrainInterface() { return motion_.drivetrain(); }
 
     void waitUntilPoint(Pose target, Length radius) {
         motion_handler::waitUntilPoint(target, radius, [this] { return getPose(); });
@@ -171,8 +177,8 @@ public:
 
     void waitUntilTurned(double degreesAmount) { waitUntilTurned(degrees(degreesAmount)); }
 
-    PID& lateralPid() { return static_cast<PidController&>(*fields_.lateral).pid(); }
-    PID& angularPid() { return static_cast<PidController&>(*fields_.angular).pid(); }
+    PID& lateralPid() { return static_cast<PidController&>(motion_.lateral()).pid(); }
+    PID& angularPid() { return static_cast<PidController&>(motion_.angular()).pid(); }
 
     void moveToPoint(Pose target, Time timeout, MoveToPointParams params = {}, bool async = true) {
         auto run = [=, this] { autumn::moveToPoint(target, timeout, params, settings()); };
@@ -239,8 +245,8 @@ public:
         out.trackWidth = inches(drivetrain_.trackWidthIn);
         out.lateralPid = &lateralPid();
         out.angularPid = &angularPid();
-        out.lateralController = dynamic_cast<ScalarController*>(fields_.lateral.get());
-        out.angularController = dynamic_cast<ScalarController*>(fields_.angular.get());
+        out.lateralController = dynamic_cast<ScalarController*>(&motion_.lateral());
+        out.angularController = dynamic_cast<ScalarController*>(&motion_.angular());
         out.maxVoltage = 12000.0;
         out.lateralSlew = slewFor(lateralSettings_);
         out.angularSlew = slewFor(angularSettings_);
@@ -268,9 +274,8 @@ public:
 private:
     Chassis(MotionFields fields, Drivetrain drivetrain, Odometry& odometry, ControllerSettings lateral,
             ControllerSettings angular, OdomSensorSet sensors, ExpoDriveCurve throttle, ExpoDriveCurve steer)
-        : fields_(std::move(fields)),
+        : motion_(std::move(fields), &odometry),
           drivetrain_(drivetrain),
-          odometry_(odometry),
           throttle_(throttle),
           steer_(steer),
           lateralSettings_(lateral),
@@ -298,9 +303,8 @@ private:
         run();
     }
 
-    MotionFields fields_;
+    Motion motion_;
     Drivetrain drivetrain_;
-    Odometry& odometry_;
     ExpoDriveCurve throttle_;
     ExpoDriveCurve steer_;
     ControllerSettings lateralSettings_;

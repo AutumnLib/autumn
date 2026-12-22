@@ -8,7 +8,7 @@
 
 namespace autumn::localization {
 
-struct FusionConfig {
+struct ResolverConfig {
     std::uint32_t ekfPeriodMs = 10;
     std::uint32_t mclPeriodMs = 50;
     float nisGate = 9.21f;
@@ -48,7 +48,7 @@ struct LocalizationConfig {
     FieldConfig field{};
     MCLConfig mcl{};
     EKFConfig ekf{};
-    FusionConfig fusion{};
+    ResolverConfig resolver{};
     std::array<SensorConfig, 4> sensors{};
 };
 

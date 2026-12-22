@@ -82,8 +82,8 @@ struct MCLConfig { // TUNE
         float motionLateralBiasPerInRad = 0.0f; // inches of signed side drift per inch-forward*radian-turn
         int minActiveSensors =
             2; // If too high, MCL often refuses to produce valid updates. If too low, weak updates slip through.
-        float maxStepXY = 1.0f; // deprecated: fusion-stage correction limits are used instead, no need to tune
-        float maxStepTheta = 0.35f; // deprecated: fusion-stage correction limits are used instead, no need to tune
+        float maxStepXY = 1.0f; // deprecated: resolver-stage correction limits are used instead, no need to tune
+        float maxStepTheta = 0.35f; // deprecated: resolver-stage correction limits are used instead, no need to tune
         float initStdXY = 6.0f; // inches initialize particles in a circle around the robot
         float initStdTheta = 0.053f; // radians (~3 deg) initialize particles in a circle around the robot
         float confidenceMaxSpread = 24.0f; // inches (2 ft)

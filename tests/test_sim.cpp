@@ -2,7 +2,7 @@
 
 #include "support.hpp"
 
-#include "autumn/localization/fusion.hpp"
+#include "autumn/localization/resolver.hpp"
 #include "autumn/localization/odometry.hpp"
 #include "autumn/localization/tracking_wheel.hpp"
 #include "autumn/util/pose.hpp"
@@ -118,7 +118,7 @@ TEST_CASE("sim wall raycast drives PROS distance mm") {
           doctest::Approx(static_cast<std::int32_t>(48.0 * 25.4)).epsilon(3));
 }
 
-TEST_CASE("diff-drive sim feeds wall distances through fusion") {
+TEST_CASE("diff-drive sim feeds wall distances through resolver") {
     pros::MotorGroup left(1);
     pros::MotorGroup right(2);
     pros::Imu imu(3);
@@ -149,8 +149,8 @@ TEST_CASE("diff-drive sim feeds wall distances through fusion") {
     autumn::localization::LocalizationConfig locCfg{};
     locCfg.mcl.numParticles = 100;
     locCfg.mcl.minActiveSensors = 2;
-    locCfg.fusion.mclPeriodMs = 25;
-    locCfg.fusion.ekfPeriodMs = 10;
+    locCfg.resolver.mclPeriodMs = 25;
+    locCfg.resolver.ekfPeriodMs = 10;
     locCfg.sensors[1] = autumn::localization::SensorConfig{
         .sensor = &frontDist, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f, .minConfidence = 20};
     locCfg.sensors[0] = autumn::localization::SensorConfig{
@@ -160,11 +160,11 @@ TEST_CASE("diff-drive sim feeds wall distances through fusion") {
         .dtheta = static_cast<float>(-M_PI / 2.0),
         .minConfidence = 20};
 
-    autumn::localization::Fusion fusion;
-    fusion.configure(locCfg, odom);
-    fusion.resetFilters(simPose(sim));
+    autumn::localization::Resolver resolver;
+    resolver.configure(locCfg, odom);
+    resolver.resetFilters(simPose(sim));
 
-    fusion.start();
+    resolver.start();
     odom.start();
 
     left.move_voltage(7000);
@@ -177,9 +177,9 @@ TEST_CASE("diff-drive sim feeds wall distances through fusion") {
     pros::delay(30);
 
     const Pose estimated = odom.getPose();
-    const auto debug = fusion.getDebug();
+    const auto debug = resolver.getDebug();
 
-    fusion.stop();
+    resolver.stop();
     odom.stop();
 
     const double truthX = sim.x();

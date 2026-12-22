@@ -1,7 +1,7 @@
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_handler.hpp"
 
-#include "autumn/localization/fusion.hpp"
+#include "autumn/localization/resolver.hpp"
 
 #include "pros/rtos.hpp"
 
@@ -10,27 +10,27 @@
 namespace autumn::motion_handler {
 
 static std::optional<pros::Task> motionTask = std::nullopt;
-static localization::Fusion* gFusion = nullptr;
+static localization::Resolver* gResolver = nullptr;
 
-void setFusion(localization::Fusion* fusion) { gFusion = fusion; }
+void setResolver(localization::Resolver* resolver) { gResolver = resolver; }
 
 namespace {
 
 void onMotionBegin() {
-    if (gFusion == nullptr) {
+    if (gResolver == nullptr) {
         return;
     }
-    gFusion->setMotionCorrectionSuppressed(true);
+    gResolver->setMotionCorrectionSuppressed(true);
 }
 
 void onMotionEnd() {
-    if (gFusion == nullptr) {
+    if (gResolver == nullptr) {
         return;
     }
-    gFusion->setMotionCorrectionSuppressed(false);
-    if (gFusion->config_.fusion.enableBoundaryReanchor) {
-        gFusion->requestBoundaryReanchor();
-        gFusion->applyStagedBoundaryReanchor();
+    gResolver->setMotionCorrectionSuppressed(false);
+    if (gResolver->config_.resolver.enableBoundaryReanchor) {
+        gResolver->requestBoundaryReanchor();
+        gResolver->applyStagedBoundaryReanchor();
     }
 }
 

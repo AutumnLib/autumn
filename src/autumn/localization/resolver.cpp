@@ -1,6 +1,6 @@
-// Fusion orchestration adapted from NlGanma/vex-v5-localization (MIT).
+// Resolver orchestration adapted from NlGanma/vex-v5-localization (MIT).
 
-#include "autumn/localization/fusion.hpp"
+#include "autumn/localization/resolver.hpp"
 
 #include "autumn/localization/ekf.hpp"
 #include "autumn/localization/mcl.hpp"
@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
-#if defined(AUTUMN_FUSION_TRACE)
+#if defined(AUTUMN_RESOLVER_TRACE)
 #include <sstream>
 #include <string>
 #include <vector>
@@ -41,7 +41,7 @@ LocPose predictPoseOnly(LocPose pose, const OdomDelta& delta) {
     return pose;
 }
 
-Mat3 makeInitialCovariance(const FusionConfig& fusion) {
+Mat3 makeInitialCovariance(const ResolverConfig& fusion) {
     Mat3 p0 = Mat3::identity(1.0f);
     p0.m[0][0] = fusion.initStdXY * fusion.initStdXY;
     p0.m[1][1] = fusion.initStdXY * fusion.initStdXY;
@@ -59,7 +59,7 @@ void stripHeadingFromMeasurement(LocPose& pose, Mat3& covariance, float trustedH
 }
 
 LocPose refineWithLocalGrid(const LocPose& seed, const LocPose& ekfPose, const Mat3& covariance, EKF& ekf,
-                            const FusionConfig& fusion) {
+                            const ResolverConfig& fusion) {
     if (!fusion.enableLocalGridRefine) {
         return seed;
     }
@@ -114,17 +114,17 @@ struct StagedCorrection {
     bool valid = false;
 };
 
-struct FusionState {
+struct ResolverState {
     EKF ekf;
     MCL mcl;
     LocalizationConfig config{};
     Odometry* odom = nullptr;
 
-    LocPose fusedPose{};
+    LocPose resolvedPose{};
     LocPose odomOnlyPose{};
     std::uint32_t lastSeq = 0;
 
-    FusionDebug debug{};
+    ResolverDebug debug{};
     pros::Mutex debugMutex;
 
     StagedCorrection staged{};
@@ -143,23 +143,24 @@ struct FusionState {
     bool haveCandidatePose = false;
 
     std::uint32_t lastActiveSensorMs = 0;
+    std::vector<IPoseSource*> extraSources{};
 };
 
-FusionState& state() {
-    static FusionState s;
+ResolverState& state() {
+    static ResolverState s;
     return s;
 }
 
-std::atomic<bool> gFusionRunning{false};
+std::atomic<bool> gResolverRunning{false};
 std::atomic<bool> gMotionSuppressed{false};
 std::atomic<bool> gBoundaryPending{false};
 
 pros::Task* task = nullptr;
 
-#if defined(AUTUMN_FUSION_TRACE)
+#if defined(AUTUMN_RESOLVER_TRACE)
 namespace {
 
-struct FusionTraceRow {
+struct ResolverTraceRow {
     std::uint32_t timeMs = 0;
     float odomX = 0.0f;
     float odomY = 0.0f;
@@ -172,16 +173,16 @@ struct FusionTraceRow {
     bool correctionAccepted = false;
 };
 
-constexpr std::size_t kFusionTraceCapacity = 128;
-FusionTraceRow gFusionTraceRing[kFusionTraceCapacity];
-std::size_t gFusionTraceHead = 0;
-std::size_t gFusionTraceCount = 0;
+constexpr std::size_t kResolverTraceCapacity = 128;
+ResolverTraceRow gResolverTraceRing[kResolverTraceCapacity];
+std::size_t gResolverTraceHead = 0;
+std::size_t gResolverTraceCount = 0;
 
-void recordFusionTraceRow(const FusionTraceRow& row) {
-    gFusionTraceRing[gFusionTraceHead] = row;
-    gFusionTraceHead = (gFusionTraceHead + 1) % kFusionTraceCapacity;
-    if (gFusionTraceCount < kFusionTraceCapacity) {
-        ++gFusionTraceCount;
+void recordResolverTraceRow(const ResolverTraceRow& row) {
+    gResolverTraceRing[gResolverTraceHead] = row;
+    gResolverTraceHead = (gResolverTraceHead + 1) % kResolverTraceCapacity;
+    if (gResolverTraceCount < kResolverTraceCapacity) {
+        ++gResolverTraceCount;
     }
 }
 
@@ -192,10 +193,10 @@ void resetFiltersInternal(const LocPose& pose) {
     auto& s = state();
     s.ekf.setConfig(s.config.ekf);
     s.mcl.configure(s.config.field, s.config.mcl, s.config.sensors);
-    const Mat3 p0 = makeInitialCovariance(s.config.fusion);
+    const Mat3 p0 = makeInitialCovariance(s.config.resolver);
     s.ekf.reset(pose, p0);
     s.mcl.reset(pose);
-    s.fusedPose = pose;
+    s.resolvedPose = pose;
     s.odomOnlyPose = pose;
     s.lastMeasurement = {};
     s.maxAngularRateSinceMcl = 0.0f;
@@ -231,20 +232,69 @@ void applyCorrectionToOdom(const LocPose& limited, std::uint32_t expectedSeq, bo
     if (!s.odom->setPoseIfSeq(corrected, expectedSeq)) {
         return;
     }
-    s.fusedPose.x = limited.x;
-    s.fusedPose.y = limited.y;
+    s.resolvedPose.x = limited.x;
+    s.resolvedPose.y = limited.y;
 }
 
-void fusionTask(void*) {
+bool tryGatedPlanarCorrection(ResolverState& s, LocPose correctionPose, Mat3 correctionCovariance, float dtScale,
+                                bool motionSuppressed, bool turnSuppressed) {
+    if (motionSuppressed || turnSuppressed || !isFiniteLocPose(correctionPose) ||
+        !isFiniteMat3(correctionCovariance)) {
+        return false;
+    }
+    const LocPose ekfPose = s.ekf.state();
+    stripHeadingFromMeasurement(correctionPose, correctionCovariance, ekfPose.theta);
+    const float nis = s.ekf.innovationNISPlanar(correctionPose, correctionCovariance);
+    const float measurementPoseDelta = correctionPose.distance(ekfPose);
+    const bool correctionReady = correctionCovariance.m[0][0] <= s.config.resolver.maxVarXY &&
+                                 correctionCovariance.m[1][1] <= s.config.resolver.maxVarXY;
+    const bool correctionClose = measurementPoseDelta <= s.config.resolver.maxMeasurementDeltaXY;
+    if (!correctionReady || !correctionClose || nis > s.config.resolver.nisGate) {
+        return false;
+    }
+
+    const float trustedHeading = ekfPose.theta;
+    s.ekf.update(correctionPose, correctionCovariance);
+    LocPose ekfAfter = s.ekf.state();
+    Mat3 covAfter = s.ekf.covariance();
+    ekfAfter.theta = trustedHeading;
+    covAfter.m[2][2] = s.ekf.covariance().m[2][2];
+    s.ekf.reset(ekfAfter, covAfter);
+
+    const LocPose target = s.ekf.state();
+    const LocPose currentLoc = fromAutumnPose(s.odom->getPose());
+    const float maxXY = s.config.resolver.maxCorrectionXY * dtScale;
+    const LocPose limited = limitStep(currentLoc, target, maxXY, 0.0f, s.config.resolver.blend);
+    applyCorrectionToOdom(limited, s.lastSeq, motionSuppressed);
+    s.resolvedPose.x = limited.x;
+    s.resolvedPose.y = limited.y;
+    s.resolvedPose.theta = trustedHeading;
+    return true;
+}
+
+void pollExtraPoseSources(ResolverState& s, float dtScale, bool motionSuppressed, bool turnSuppressed) {
+    for (IPoseSource* source : s.extraSources) {
+        if (source == nullptr) {
+            continue;
+        }
+        const std::optional<PoseObservation> reading = source->latest();
+        if (!reading.has_value()) {
+            continue;
+        }
+        tryGatedPlanarCorrection(s, reading->pose, reading->covariance, dtScale, motionSuppressed, turnSuppressed);
+    }
+}
+
+void resolverTask(void*) {
     auto& s = state();
     std::uint32_t lastMclMs = pros::millis();
     std::uint32_t lastLoopMs = pros::millis();
     s.lastActiveSensorMs = lastMclMs;
 
-    while (s.odom != nullptr && gFusionRunning.load()) {
+    while (s.odom != nullptr && gResolverRunning.load()) {
         const std::uint32_t loopNow = pros::millis();
         const float actualDt = static_cast<float>(loopNow - lastLoopMs) / 1000.0f;
-        const float nominalDt = static_cast<float>(s.config.fusion.ekfPeriodMs) / 1000.0f;
+        const float nominalDt = static_cast<float>(s.config.resolver.ekfPeriodMs) / 1000.0f;
         const float dtScale =
             (nominalDt > 0.0f) ? std::clamp(actualDt / nominalDt, kMinDtScale, kMaxDtScale) : 1.0f;
         lastLoopMs = loopNow;
@@ -265,7 +315,7 @@ void fusionTask(void*) {
         if (!deltas.empty()) {
             if (s.lastSeq != 0 && deltas.front().seq > s.lastSeq + 1) {
                 const std::uint32_t gap = deltas.front().seq - s.lastSeq - 1;
-                if (gap >= s.config.fusion.odomSeqGapResetThreshold) {
+                if (gap >= s.config.resolver.odomSeqGapResetThreshold) {
                     const auto snap = s.odom->getOdomSnapshot();
                     resetFiltersInternal(fromAutumnPose(snap.pose));
                 } else {
@@ -290,11 +340,11 @@ void fusionTask(void*) {
         s.maxAngularRateSinceMcl = std::max(s.maxAngularRateSinceMcl, angularRate);
 
         const std::uint32_t now = pros::millis();
-        if (now - lastMclMs >= s.config.fusion.mclPeriodMs) {
+        if (now - lastMclMs >= s.config.resolver.mclPeriodMs) {
             s.mcl.setMeasurementPoseShift(0.0f, 0.0f);
-            if (s.config.fusion.distanceSampleDelayMs > 0) {
+            if (s.config.resolver.distanceSampleDelayMs > 0) {
                 const float delaySec =
-                    static_cast<float>(s.config.fusion.distanceSampleDelayMs) * 0.001f;
+                    static_cast<float>(s.config.resolver.distanceSampleDelayMs) * 0.001f;
                 const auto recent = s.odom->getRecentOdomDeltas(delaySec);
                 LocPose delayed = s.odomOnlyPose;
                 for (const OdomDelta& d : recent) {
@@ -317,12 +367,12 @@ void fusionTask(void*) {
                     meas.covariance = s.lastMeasurement.covariance;
                 } else {
                     meas.pose = s.ekf.state();
-                    meas.covariance = makeInitialCovariance(s.config.fusion);
+                    meas.covariance = makeInitialCovariance(s.config.resolver);
                 }
                 meas.confidence = 0.0f;
             }
 
-            const bool sensorsStale = (now - s.lastActiveSensorMs) > s.config.fusion.sensorStaleMs;
+            const bool sensorsStale = (now - s.lastActiveSensorMs) > s.config.resolver.sensorStaleMs;
             const bool turnSuppressed = s.maxAngularRateSinceMcl > kMclCorrectionMaxTurnRate;
             const bool motionSuppressed = gMotionSuppressed.load();
             const LocPose ekfPose = s.ekf.state();
@@ -336,7 +386,7 @@ void fusionTask(void*) {
             Mat3 correctionCovariance = rawMeas.covariance;
             if (rawMeas.valid && !motionSuppressed && s.maxAngularRateSinceMcl < kMclCorrectionMaxTurnRate) {
                 correctionPose =
-                    refineWithLocalGrid(correctionPose, ekfPose, correctionCovariance, s.ekf, s.config.fusion);
+                    refineWithLocalGrid(correctionPose, ekfPose, correctionCovariance, s.ekf, s.config.resolver);
             }
 
             if (rawMeas.valid && rawMeas.activeSensors >= 2) {
@@ -355,15 +405,15 @@ void fusionTask(void*) {
                 s.haveCandidatePose = false;
             }
 
-            const bool correctionReady = rawMeas.valid && rawMeas.activeSensors >= s.config.fusion.minCorrectionSensors &&
-                                         rawMeas.confidence >= s.config.fusion.minConfidence &&
-                                         rawMeas.covariance.m[0][0] <= s.config.fusion.maxVarXY &&
-                                         rawMeas.covariance.m[1][1] <= s.config.fusion.maxVarXY;
+            const bool correctionReady = rawMeas.valid && rawMeas.activeSensors >= s.config.resolver.minCorrectionSensors &&
+                                         rawMeas.confidence >= s.config.resolver.minConfidence &&
+                                         rawMeas.covariance.m[0][0] <= s.config.resolver.maxVarXY &&
+                                         rawMeas.covariance.m[1][1] <= s.config.resolver.maxVarXY;
             const int requiredStable =
                 rawMeas.activeSensors >= 3 ? kMclThreeSensorStableScans : kMclTwoSensorStableScans;
             const bool correctionStable = s.candidateStableScans >= requiredStable;
             const bool correctionClose =
-                measurementPoseDelta <= s.config.fusion.maxMeasurementDeltaXY;
+                measurementPoseDelta <= s.config.resolver.maxMeasurementDeltaXY;
 
             if (!rawMeas.valid || rawMeas.activeSensors < 2) {
                 rejectMask |= kRejectNoMeasurement;
@@ -386,7 +436,7 @@ void fusionTask(void*) {
             if (!correctionClose) {
                 rejectMask |= kRejectPoseDelta;
             }
-            if (correctionReady && nis > s.config.fusion.nisGate) {
+            if (correctionReady && nis > s.config.resolver.nisGate) {
                 rejectMask |= kRejectNis;
             }
 
@@ -404,19 +454,19 @@ void fusionTask(void*) {
 
                 const LocPose target = s.ekf.state();
                 const LocPose currentLoc = fromAutumnPose(s.odom->getPose());
-                const float maxXY = s.config.fusion.maxCorrectionXY * dtScale;
+                const float maxXY = s.config.resolver.maxCorrectionXY * dtScale;
                 const LocPose limited =
-                    limitStep(currentLoc, target, maxXY, 0.0f, s.config.fusion.blend);
+                    limitStep(currentLoc, target, maxXY, 0.0f, s.config.resolver.blend);
                 applyCorrectionToOdom(limited, s.lastSeq, motionSuppressed);
-                s.fusedPose.x = limited.x;
-                s.fusedPose.y = limited.y;
-                s.fusedPose.theta = trustedHeading;
+                s.resolvedPose.x = limited.x;
+                s.resolvedPose.y = limited.y;
+                s.resolvedPose.theta = trustedHeading;
                 correctionAccepted = true;
             }
 
-            if (s.config.fusion.enableMclAliasRecovery && !correctionAccepted && rawMeas.valid &&
+            if (s.config.resolver.enableMclAliasRecovery && !correctionAccepted && rawMeas.valid &&
                 rawMeas.activeSensors >= 2) {
-                const FusionConfig& fusion = s.config.fusion;
+                const ResolverConfig& fusion = s.config.resolver;
                 LocPose rawPlanar = rawMeas.pose;
                 Mat3 rawCovariance = rawMeas.covariance;
                 stripHeadingFromMeasurement(rawPlanar, rawCovariance, ekfPose.theta);
@@ -465,7 +515,7 @@ void fusionTask(void*) {
             s.maxAngularRateSinceMcl = 0.0f;
 
             s.debugMutex.take();
-            s.debug.fusedPose = s.fusedPose;
+            s.debug.resolvedPose = s.resolvedPose;
             s.debug.mclPose = meas.pose;
             s.debug.ekfPose = s.ekf.state();
             s.debug.mclConfidence = meas.confidence;
@@ -476,9 +526,9 @@ void fusionTask(void*) {
             s.debug.correctionRejectMask = rejectMask;
             s.debugMutex.give();
 
-#if defined(AUTUMN_FUSION_TRACE)
+#if defined(AUTUMN_RESOLVER_TRACE)
             const Pose odomPose = s.odom->getPose();
-            recordFusionTraceRow(FusionTraceRow{
+            recordResolverTraceRow(ResolverTraceRow{
                 now,
                 static_cast<float>(to_inches(odomPose.x)),
                 static_cast<float>(to_inches(odomPose.y)),
@@ -495,14 +545,17 @@ void fusionTask(void*) {
             lastMclMs = now;
         }
 
-        const std::uint32_t period = std::max(s.config.fusion.ekfPeriodMs, 1u);
+        pollExtraPoseSources(s, dtScale, gMotionSuppressed.load(),
+                             s.maxAngularRateSinceMcl > kMclCorrectionMaxTurnRate);
+
+        const std::uint32_t period = std::max(s.config.resolver.ekfPeriodMs, 1u);
         pros::delay(period);
     }
 }
 
 } // namespace
 
-void Fusion::configure(const LocalizationConfig& config, Odometry& odom) {
+void Resolver::configure(const LocalizationConfig& config, Odometry& odom) {
     auto& s = state();
     s.config = config;
     s.odom = &odom;
@@ -511,30 +564,34 @@ void Fusion::configure(const LocalizationConfig& config, Odometry& odom) {
     config_ = config;
 }
 
-void Fusion::start() {
-    if (!configured_ || gFusionRunning.exchange(true)) {
+void Resolver::setExtraPoseSources(const std::vector<IPoseSource*>& sources) {
+    state().extraSources = sources;
+}
+
+void Resolver::start() {
+    if (!configured_ || gResolverRunning.exchange(true)) {
         return;
     }
     const auto snap = odom_->getOdomSnapshot();
     resetFiltersInternal(fromAutumnPose(snap.pose));
     state().lastSeq = snap.seq;
     if (task == nullptr) {
-        task = new pros::Task([] { fusionTask(nullptr); });
+        task = new pros::Task([] { resolverTask(nullptr); });
     }
 }
 
-void Fusion::stop() {
-    gFusionRunning.store(false);
+void Resolver::stop() {
+    gResolverRunning.store(false);
     if (task != nullptr) {
-        pros::delay(config_.fusion.ekfPeriodMs + 5);
+        pros::delay(config_.resolver.ekfPeriodMs + 5);
         delete task;
         task = nullptr;
     }
 }
 
-bool Fusion::isRunning() const { return gFusionRunning.load(); }
+bool Resolver::isRunning() const { return gResolverRunning.load(); }
 
-void Fusion::syncPose(Pose pose) {
+void Resolver::syncPose(Pose pose) {
     auto& s = state();
     s.resetMutex.take();
     s.pendingReset = true;
@@ -545,17 +602,17 @@ void Fusion::syncPose(Pose pose) {
     s.resetMutex.give();
 }
 
-void Fusion::resetFilters(Pose pose) { syncPose(pose); }
+void Resolver::resetFilters(Pose pose) { syncPose(pose); }
 
-void Fusion::setMotionCorrectionSuppressed(bool suppressed) { gMotionSuppressed.store(suppressed); }
+void Resolver::setMotionCorrectionSuppressed(bool suppressed) { gMotionSuppressed.store(suppressed); }
 
-bool Fusion::isMotionCorrectionSuppressed() const { return gMotionSuppressed.load(); }
+bool Resolver::isMotionCorrectionSuppressed() const { return gMotionSuppressed.load(); }
 
-void Fusion::requestBoundaryReanchor() { gBoundaryPending.store(true); }
+void Resolver::requestBoundaryReanchor() { gBoundaryPending.store(true); }
 
-void Fusion::clearBoundaryReanchor() { gBoundaryPending.store(false); }
+void Resolver::clearBoundaryReanchor() { gBoundaryPending.store(false); }
 
-bool Fusion::applyStagedBoundaryReanchor() {
+bool Resolver::applyStagedBoundaryReanchor() {
     auto& s = state();
     if (!gBoundaryPending.exchange(false)) {
         return false;
@@ -572,51 +629,51 @@ bool Fusion::applyStagedBoundaryReanchor() {
     limited.x += staged.delta.x;
     limited.y += staged.delta.y;
     const LocPose currentLoc = fromAutumnPose(current);
-    limited = limitStep(currentLoc, limited, config_.fusion.maxBoundaryCorrectionXY, 0.0f, 1.0f);
+    limited = limitStep(currentLoc, limited, config_.resolver.maxBoundaryCorrectionXY, 0.0f, 1.0f);
     const Pose corrected = toAutumnPose(LocPose{limited.x, limited.y, currentLoc.theta});
     const std::uint32_t seq = odom_->getOdomSnapshot().seq;
     return odom_->setPoseIfSeq(corrected, seq);
 }
 
-Pose Fusion::getFusedPose() const {
+Pose Resolver::getResolvedPose() const {
     auto& s = state();
     s.debugMutex.take();
-    const LocPose p = s.fusedPose;
+    const LocPose p = s.resolvedPose;
     s.debugMutex.give();
     return toAutumnPose(p);
 }
 
-FusionDebug Fusion::getDebug() const {
+ResolverDebug Resolver::getDebug() const {
     auto& s = state();
     s.debugMutex.take();
-    const FusionDebug copy = s.debug;
+    const ResolverDebug copy = s.debug;
     s.debugMutex.give();
     return copy;
 }
 
-#if defined(AUTUMN_FUSION_TRACE)
-std::size_t fusionTraceRowCount() { return gFusionTraceCount; }
+#if defined(AUTUMN_RESOLVER_TRACE)
+std::size_t resolverTraceRowCount() { return gResolverTraceCount; }
 
-void clearFusionTraceBuffer() {
-    gFusionTraceHead = 0;
-    gFusionTraceCount = 0;
+void clearResolverTraceBuffer() {
+    gResolverTraceHead = 0;
+    gResolverTraceCount = 0;
 }
 
-std::string flushFusionTraceCsv() {
+std::string flushResolverTraceCsv() {
     std::ostringstream oss;
     oss << "=== LOCALIZATION TRACE CSV ===\n";
     oss << "time_ms,odom_x,odom_y,ekf_x,ekf_y,mcl_conf,nis,active_sensors,reject_mask,correction_accepted\n";
-    const std::size_t n = gFusionTraceCount;
+    const std::size_t n = gResolverTraceCount;
     const std::size_t start =
-        n == 0 ? 0 : (gFusionTraceHead + kFusionTraceCapacity - n) % kFusionTraceCapacity;
+        n == 0 ? 0 : (gResolverTraceHead + kResolverTraceCapacity - n) % kResolverTraceCapacity;
     for (std::size_t i = 0; i < n; ++i) {
-        const FusionTraceRow& r = gFusionTraceRing[(start + i) % kFusionTraceCapacity];
+        const ResolverTraceRow& r = gResolverTraceRing[(start + i) % kResolverTraceCapacity];
         oss << r.timeMs << ',' << r.odomX << ',' << r.odomY << ',' << r.ekfX << ',' << r.ekfY << ',' << r.mclConf
             << ',' << r.nis << ',' << r.activeSensors << ',' << r.rejectMask << ',' << (r.correctionAccepted ? 1 : 0)
             << '\n';
     }
     oss << "=== END LOCALIZATION TRACE CSV ===\n";
-    clearFusionTraceBuffer();
+    clearResolverTraceBuffer();
     return oss.str();
 }
 #endif
