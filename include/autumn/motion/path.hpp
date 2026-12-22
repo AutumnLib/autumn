@@ -52,4 +52,7 @@ MotionProfile makeMotionProfile(double distanceIn, double maxSpeedIps, double ma
 void motionProfileAt(const MotionProfile& profile, double timeSec, double& positionIn, double& speedIps,
                      double& accelIps2);
 
+void ramsete(double xIn, double yIn, double headingDeg, double refXIn, double refYIn, double refHeadingDeg,
+             double refSpeedIps, double refTurnRateRadps, double& speedIps, double& turnRateRadps);
+
 } // namespace autumn

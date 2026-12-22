@@ -254,4 +254,23 @@ void motionProfileAt(const MotionProfile& profile, double timeSec, double& posit
     accelIps2 *= sign;
 }
 
+void ramsete(double xIn, double yIn, double headingDeg, double refXIn, double refYIn, double refHeadingDeg,
+             double refSpeedIps, double refTurnRateRadps, double& speedIps, double& turnRateRadps) {
+    constexpr double b = 12.0 * 0.0254 * 0.0254;
+    constexpr double zeta = 0.7;
+    const double theta = M_PI / 2.0 - headingDeg * M_PI / 180.0;
+    const double refTheta = M_PI / 2.0 - refHeadingDeg * M_PI / 180.0;
+    const double dx = refXIn - xIn;
+    const double dy = refYIn - yIn;
+    const double errorX = std::cos(theta) * dx + std::sin(theta) * dy;
+    const double errorY = -std::sin(theta) * dx + std::cos(theta) * dy;
+    const double errorTheta = std::remainder(refTheta - theta, 2.0 * M_PI);
+    const double refOmega = -refTurnRateRadps;
+    const double k = std::max(2.0 * zeta * std::sqrt(refOmega * refOmega + b * refSpeedIps * refSpeedIps), 1.5);
+    const double sinc = std::abs(errorTheta) < 1e-6 ? 1.0 : std::sin(errorTheta) / errorTheta;
+    speedIps = refSpeedIps * std::cos(errorTheta) + k * errorX;
+    const double omega = refOmega + k * errorTheta + b * refSpeedIps * sinc * errorY;
+    turnRateRadps = -omega;
+}
+
 } // namespace autumn

@@ -1,6 +1,9 @@
 #include "autumn/motion/follow.hpp"
+#include "autumn/control/velocity_drive.hpp"
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_math.hpp"
+#include "autumn/motion/motion_profiled.hpp"
+#include "autumn/motion/path.hpp"
 
 #include "pros/rtos.hpp"
 
@@ -210,6 +213,81 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
     }
 
     tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+}
+
+void followPlannedRamsete(const PlannedPath& path, Time timeout, bool reversed, bool exitAtEnd, MotionSettings settings) {
+    const std::size_t count = path.samples.size();
+    if (count < 2 || settings.poseGetter == nullptr || !profiledDriveReady(settings)) {
+        return;
+    }
+
+    const double direction = reversed ? -1.0 : 1.0;
+    const double speed = profileMaxSpeedIps(settings, 0.0);
+    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors);
+    const double currentSpeed = 0.0;
+    const std::vector<double> speeds =
+        planPathSpeeds(path, speed, settings.profileMaxAccelIps2, 120.0, currentSpeed, exitAtEnd ? 0.0 : speed * 0.5, true);
+    const std::vector<double> times = planPathTimes(path, speeds);
+    const double halfTrack = to_inches(settings.trackWidth) / 2.0;
+    std::size_t index = 0;
+    const std::uint32_t startMs = pros::millis();
+    std::uint32_t prevTick = startMs;
+
+    while (!shouldExit(settings)) {
+        if (pros::millis() - startMs > static_cast<std::uint32_t>(to_milliseconds(timeout))) {
+            break;
+        }
+        const double timeSec = (pros::millis() - startMs) / 1000.0;
+        while (index + 1 < count - 1 && times[index + 1] <= timeSec) {
+            ++index;
+        }
+
+        const PathSample& a = path.samples[index];
+        const PathSample& b = path.samples[index + 1];
+        const double span = times[index + 1] - times[index];
+        const double blend = span > 1e-9 ? std::min(std::max((timeSec - times[index]) / span, 0.0), 1.0) : 1.0;
+        double refX = a.xIn + (b.xIn - a.xIn) * blend;
+        double refY = a.yIn + (b.yIn - a.yIn) * blend;
+        double refHeading =
+            a.headingDeg + std::remainder(b.headingDeg - a.headingDeg, 360.0) * blend;
+        double refSpeed = speeds[index] + (speeds[index + 1] - speeds[index]) * blend;
+        double refCurvature = a.curvature + (b.curvature - a.curvature) * blend;
+        double refAccel = span > 1e-9 ? (speeds[index + 1] - speeds[index]) / span : 0.0;
+
+        if (timeSec >= times.back()) {
+            const PathSample& end = path.samples.back();
+            refX = end.xIn;
+            refY = end.yIn;
+            refHeading = end.headingDeg;
+            refSpeed = speeds.back();
+            refCurvature = 0.0;
+            refAccel = 0.0;
+        }
+
+        const Pose pose = settings.poseGetter();
+        const double x = to_inches(pose.x);
+        const double y = to_inches(pose.y);
+        const double heading = to_degrees(pose.theta);
+        const PathSample& end = path.samples.back();
+        const double endError = std::hypot(end.xIn - x, end.yIn - y);
+        const double endHeadingError =
+            std::abs(std::remainder(end.headingDeg + (reversed ? 180.0 : 0.0) - heading, 360.0));
+        if (timeSec >= times.back() &&
+            (!exitAtEnd || (endError < 1.0 && endHeadingError < 2.0) || timeSec > times.back() + 0.3)) {
+            break;
+        }
+
+        double speedCmd = 0.0;
+        double turnRate = 0.0;
+        ramsete(x, y, heading, refX, refY, refHeading + (reversed ? 180.0 : 0.0), direction * refSpeed,
+                refSpeed * refCurvature, speedCmd, turnRate);
+        const double turnSpeed = turnRate * halfTrack;
+        driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, speedCmd + turnSpeed, speedCmd - turnSpeed,
+                         direction * refAccel, direction * refAccel, settings);
+        pros::Task::delay_until(&prevTick, 10);
+    }
+
+    tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, 0.0);
 }
 
 } // namespace autumn
