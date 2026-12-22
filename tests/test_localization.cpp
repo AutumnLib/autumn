@@ -6,7 +6,9 @@
 #include "autumn/localization/mcl.hpp"
 #include "autumn/localization/math.hpp"
 #include "autumn/localization/relocalize.hpp"
+#include "autumn/localization/ipose_source.hpp"
 #include "autumn/localization/odometry.hpp"
+#include "autumn/motion/motion.hpp"
 #include "autumn/motion/motion_handler.hpp"
 
 #include "pros/distance.hpp"
@@ -546,4 +548,52 @@ TEST_CASE("resolver hard-resets EKF on seq gap when threshold is legacy one") {
     resolver.stop();
 
     CHECK(ekfAfter < 6.0f);
+}
+
+TEST_CASE("rejected odom write keeps getPose aligned with odometry") {
+    pros::testing::resetClock();
+
+    OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
+    Odometry odom(odomCfg);
+    odom.reset(Pose{});
+
+    struct OffsetPoseSource : IPoseSource {
+        std::optional<PoseObservation> latest() override {
+            PoseObservation obs{};
+            obs.pose = localization::LocPose{2.0f, 0.0f, 0.0f};
+            obs.covariance = localization::Mat3::identity(0.5f);
+            obs.timestampMs = pros::millis();
+            return obs;
+        }
+    } source;
+
+    autumn::localization::LocalizationConfig locCfg{};
+    locCfg.resolver.ekfPeriodMs = 5;
+    locCfg.resolver.mclPeriodMs = 1000;
+    locCfg.resolver.sensorStaleMs = 100000;
+
+    MotionFields fields;
+    fields.resolver = std::make_unique<autumn::localization::Resolver>();
+    fields.resolver->configure(locCfg, odom);
+    fields.resolver->setExtraPoseSources({&source});
+    Motion motion(std::move(fields), &odom);
+    motion.start();
+
+    for (int i = 0; i < 12; ++i) {
+        odom.update();
+        pros::delay(6);
+    }
+    motion.resolver()->resetFilters(Pose{});
+    odom.testingAdvanceSequence(1);
+
+    for (int waited = 0; waited < 200; waited += 5) {
+        pros::delay(5);
+    }
+
+    const double odomX = to_inches(odom.getPose().x);
+    const double reportedX = to_inches(motion.getPose().x);
+    motion.stop();
+
+    CHECK(odomX == doctest::Approx(reportedX).epsilon(0.05));
+    CHECK(odomX < 0.5);
 }

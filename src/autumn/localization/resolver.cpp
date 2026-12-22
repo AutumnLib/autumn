@@ -209,12 +209,12 @@ void resetFiltersInternal(const LocPose& pose) {
     }
 }
 
-void applyCorrectionToOdom(const LocPose& limited, std::uint32_t expectedSeq, bool motionSuppressed) {
+bool applyCorrectionToOdom(const LocPose& limited, std::uint32_t expectedSeq, bool motionSuppressed) {
     auto& s = state();
     if (s.odom == nullptr) {
-        return;
+        return false;
     }
-  const Pose current = s.odom->getPose();
+    const Pose current = s.odom->getPose();
     const LocPose currentLoc = fromAutumnPose(current);
     const LocPose delta{limited.x - currentLoc.x, limited.y - currentLoc.y,
                         wrapRad(limited.theta - currentLoc.theta)};
@@ -225,15 +225,16 @@ void applyCorrectionToOdom(const LocPose& limited, std::uint32_t expectedSeq, bo
         s.staged.acceptedAtMs = pros::millis();
         s.staged.valid = true;
         s.stagedMutex.give();
-        return;
+        return true;
     }
 
     const Pose corrected = toAutumnPose(LocPose{limited.x, limited.y, currentLoc.theta});
     if (!s.odom->setPoseIfSeq(corrected, expectedSeq)) {
-        return;
+        return false;
     }
     s.resolvedPose.x = limited.x;
     s.resolvedPose.y = limited.y;
+    return true;
 }
 
 bool tryGatedPlanarCorrection(ResolverState& s, LocPose correctionPose, Mat3 correctionCovariance, float dtScale,
@@ -253,6 +254,8 @@ bool tryGatedPlanarCorrection(ResolverState& s, LocPose correctionPose, Mat3 cor
         return false;
     }
 
+    const LocPose ekfBefore = s.ekf.state();
+    const Mat3 covBefore = s.ekf.covariance();
     const float trustedHeading = ekfPose.theta;
     s.ekf.update(correctionPose, correctionCovariance);
     LocPose ekfAfter = s.ekf.state();
@@ -265,9 +268,10 @@ bool tryGatedPlanarCorrection(ResolverState& s, LocPose correctionPose, Mat3 cor
     const LocPose currentLoc = fromAutumnPose(s.odom->getPose());
     const float maxXY = s.config.resolver.maxCorrectionXY * dtScale;
     const LocPose limited = limitStep(currentLoc, target, maxXY, 0.0f, s.config.resolver.blend);
-    applyCorrectionToOdom(limited, s.lastSeq, motionSuppressed);
-    s.resolvedPose.x = limited.x;
-    s.resolvedPose.y = limited.y;
+    if (!applyCorrectionToOdom(limited, s.lastSeq, motionSuppressed)) {
+        s.ekf.reset(ekfBefore, covBefore);
+        return false;
+    }
     s.resolvedPose.theta = trustedHeading;
     return true;
 }
@@ -444,6 +448,8 @@ void resolverTask(void*) {
                 rejectMask |= kRejectReadiness;
             }
             if (rejectMask == 0) {
+                const LocPose ekfBefore = s.ekf.state();
+                const Mat3 covBefore = s.ekf.covariance();
                 const float trustedHeading = ekfPose.theta;
                 s.ekf.update(correctionPose, correctionCovariance);
                 LocPose ekfAfter = s.ekf.state();
@@ -457,11 +463,12 @@ void resolverTask(void*) {
                 const float maxXY = s.config.resolver.maxCorrectionXY * dtScale;
                 const LocPose limited =
                     limitStep(currentLoc, target, maxXY, 0.0f, s.config.resolver.blend);
-                applyCorrectionToOdom(limited, s.lastSeq, motionSuppressed);
-                s.resolvedPose.x = limited.x;
-                s.resolvedPose.y = limited.y;
-                s.resolvedPose.theta = trustedHeading;
-                correctionAccepted = true;
+                if (applyCorrectionToOdom(limited, s.lastSeq, motionSuppressed)) {
+                    s.resolvedPose.theta = trustedHeading;
+                    correctionAccepted = true;
+                } else if (!motionSuppressed) {
+                    s.ekf.reset(ekfBefore, covBefore);
+                }
             }
 
             if (s.config.resolver.enableMclAliasRecovery && !correctionAccepted && rawMeas.valid &&
