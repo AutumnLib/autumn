@@ -1,6 +1,7 @@
 #include "autumn/localization/relocalize.hpp"
 
 #include "autumn/localization/mcl.hpp"
+#include "autumn/util/units.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +9,10 @@
 #include <cstdint>
 
 namespace autumn::localization {
+
+std::optional<Pose> distanceResetPosition(const FieldConfig& field, Pose odomPose, Length measuredRange,
+                                          Length nominalRange, int wallAxis, bool alongX, DistanceResetGates gates);
+
 namespace {
 
 constexpr float kPiOver2 = static_cast<float>(M_PI / 2.0);
@@ -528,6 +533,73 @@ std::optional<RelocalizeResult> solveDirectWallPoseMvp(const FieldConfig& field,
     return out;
 }
 
+std::optional<RelocalizeResult> tryGatedDistanceReset(const FieldConfig& field, const LocPose& seed,
+                                                      const std::array<SensorConfig, 4>& sensors,
+                                                      const std::array<SensorSample, 4>& samples) {
+    DistanceResetGates gates{};
+    float bestScore = 1e9f;
+    std::optional<LocPose> bestPose;
+
+    const Pose odomSeed{inches(seed.x), inches(seed.y), radians(seed.theta)};
+    for (std::size_t i = 0; i < sensors.size(); ++i) {
+        const SensorConfig& sensor = sensors[i];
+        if (!sensorSampleUsable(samples[i], sensor)) {
+            continue;
+        }
+        const WallRayHit hit = raycastField(field, seed, sensor);
+        if (hit.wall == WallAxisDirection::Unknown || hit.distance <= 0.0f) {
+            continue;
+        }
+        const float residual = std::fabs(hit.distance - samples[i].distance);
+        if (residual > static_cast<float>(gates.maxRangeMismatchIn)) {
+            continue;
+        }
+
+        int wallAxis = 1;
+        bool alongX = false;
+        switch (hit.wall) {
+        case WallAxisDirection::PosX:
+            wallAxis = 1;
+            alongX = true;
+            break;
+        case WallAxisDirection::NegX:
+            wallAxis = -1;
+            alongX = true;
+            break;
+        case WallAxisDirection::PosY:
+            wallAxis = 1;
+            alongX = false;
+            break;
+        case WallAxisDirection::NegY:
+            wallAxis = -1;
+            alongX = false;
+            break;
+        default:
+            continue;
+        }
+
+        const std::optional<Pose> snapped =
+            distanceResetPosition(field, odomSeed, inches(samples[i].distance), inches(hit.distance), wallAxis, alongX, gates);
+        if (!snapped.has_value()) {
+            continue;
+        }
+        if (residual < bestScore) {
+            bestScore = residual;
+            bestPose = LocPose{static_cast<float>(to_inches(snapped->x)), static_cast<float>(to_inches(snapped->y)),
+                               seed.theta};
+        }
+    }
+
+    if (!bestPose.has_value()) {
+        return std::nullopt;
+    }
+    RelocalizeResult out{};
+    out.pose = *bestPose;
+    out.score = bestScore;
+    out.valid = true;
+    return out;
+}
+
 } // namespace
 
 std::optional<RelocalizeResult> solveDirectWallPose(const FieldConfig& field, const LocPose& seed,
@@ -544,30 +616,45 @@ std::optional<RelocalizeResult> solveDirectWallPose(const FieldConfig& field, co
         out.valid = true;
         return out;
     }
+    if (const auto supplement = tryGatedDistanceReset(field, seed, sensors, samples); supplement.has_value()) {
+        return supplement;
+    }
     return solveDirectWallPoseMvp(field, seed, sensors);
 }
 
-std::optional<Pose> plannedBeamReset(const FieldConfig& field, Pose odomPose, Length expectedRange, int wallAxis,
-                                     bool alongX) {
-    const double expected = to_inches(expectedRange);
+std::optional<Pose> distanceResetPosition(const FieldConfig& field, Pose odomPose, Length measuredRange,
+                                          Length nominalRange, int wallAxis, bool alongX, DistanceResetGates gates) {
+    const double measured = to_inches(measuredRange);
+    const double nominal = to_inches(nominalRange);
+    if (std::fabs(measured - nominal) > gates.maxRangeMismatchIn) {
+        return std::nullopt;
+    }
+    if (std::fabs(to_radians(odomPose.theta)) > gates.maxAbsHeadingRad) {
+        return std::nullopt;
+    }
+
     const double x = to_inches(odomPose.x);
     const double y = to_inches(odomPose.y);
     Pose corrected = odomPose;
     if (alongX) {
         const double wall = wallAxis > 0 ? field.maxX : field.minX;
-        corrected.x = inches(wall - wallAxis * expected);
-        if (std::fabs(x - to_inches(corrected.x)) > 8.0) {
+        corrected.x = inches(wall - static_cast<double>(wallAxis) * measured);
+        if (std::fabs(x - to_inches(corrected.x)) > gates.maxOdomMismatchIn) {
             return std::nullopt;
         }
     } else {
         const double wall = wallAxis > 0 ? field.maxY : field.minY;
-        corrected.y = inches(wall - wallAxis * expected);
-        if (std::fabs(y - to_inches(corrected.y)) > 8.0) {
+        corrected.y = inches(wall - static_cast<double>(wallAxis) * measured);
+        if (std::fabs(y - to_inches(corrected.y)) > gates.maxOdomMismatchIn) {
             return std::nullopt;
         }
     }
-    (void)field;
     return corrected;
+}
+
+std::optional<Pose> plannedBeamReset(const FieldConfig& field, Pose odomPose, Length expectedRange, int wallAxis,
+                                     bool alongX) {
+    return distanceResetPosition(field, odomPose, expectedRange, expectedRange, wallAxis, alongX);
 }
 
 } // namespace autumn::localization

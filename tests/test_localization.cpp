@@ -176,6 +176,23 @@ TEST_CASE("MCL raycast agrees with wall at known pose") {
     CHECK(meas.pose.distance({0.0f, 0.0f, 0.0f}) < 8.0f);
 }
 
+TEST_CASE("distanceResetPosition gates range and odom mismatch") {
+    autumn::localization::FieldConfig field{};
+    autumn::Pose odom{autumn::inches(58.0), autumn::inches(0.0), autumn::radians(0.0)};
+    const auto ok = autumn::localization::distanceResetPosition(field, odom, autumn::inches(12.0), autumn::inches(12.0), 1,
+                                                                  true);
+    REQUIRE(ok.has_value());
+    CHECK(autumn::to_inches(ok->x) == doctest::Approx(60.0).epsilon(0.01));
+
+  CHECK_FALSE(autumn::localization::distanceResetPosition(field, odom, autumn::inches(20.0), autumn::inches(12.0), 1,
+                                                            true)
+                      .has_value());
+    autumn::Pose farOdom{autumn::inches(0.0), autumn::inches(0.0), autumn::radians(0.0)};
+    CHECK_FALSE(autumn::localization::distanceResetPosition(field, farOdom, autumn::inches(12.0), autumn::inches(12.0),
+                                                              1, true)
+                        .has_value());
+}
+
 TEST_CASE("solveDirectWallPose recovers pose from left and front walls") {
     autumn::localization::FieldConfig field{};
     const autumn::localization::LocPose truth{-30.0f, -40.0f, 0.0f};
