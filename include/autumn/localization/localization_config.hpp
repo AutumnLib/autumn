@@ -12,6 +12,8 @@ struct ResolverConfig {
     std::uint32_t ekfPeriodMs = 10;
     std::uint32_t mclPeriodMs = 50;
     float nisGate = 9.21f;
+    /** Scales MCL planar measurement covariance before EKF update (odom correlation). */
+    float mclMeasurementCovarianceScale = 4.0f;
     int minCorrectionSensors = 3;
     float minConfidence = 0.4f;
     bool enableMclAliasRecovery = true;
