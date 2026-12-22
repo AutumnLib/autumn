@@ -314,6 +314,10 @@ void Odometry::update() {
     if (selectPrimaryVerticalWheel() != nullptr) {
         forward = readForwardDelta(deltaHeading);
     } else if (haveDrive && hasPrevDrive_) {
+        // Algebraically matches RW mean of per-side arcToChord with ±track/2 when the
+        // same dθ is used for chord on both sides (see test_odom_tank_chord_equivalence).
+        // If deltaHeading comes from the IMU but differs from encoder-implied heading,
+        // RW odomStep and this path can diverge; parity keeps IMU heading with encoder forward.
         forward = inches((to_inches(deltaLeft) + to_inches(deltaRight)) / 2.0);
     }
 
