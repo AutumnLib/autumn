@@ -51,6 +51,8 @@ public:
         return 1;
     }
 
+    std::int32_t set_brake_mode_all(motor_brake_mode_e_t mode) { return set_brake_mode(mode); }
+
     motor_brake_mode_e_t get_brake_mode(std::uint8_t index = 0) const {
         (void)index;
         return brakeMode_;
