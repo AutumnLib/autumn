@@ -10,6 +10,7 @@
 #include "autumn/control/iscalar_controller.hpp"
 #include "autumn/control/differential_drive_kinematics.hpp"
 #include "autumn/control/exit_condition.hpp"
+#include "autumn/control/exit_condition_group.hpp"
 #include "autumn/control/feedforward.hpp"
 #include "autumn/control/ltv_unicycle_controller.hpp"
 #include "autumn/control/pid.hpp"
