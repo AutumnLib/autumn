@@ -16,7 +16,32 @@ std::atomic<bool> g_motionProgressPrimed{false};
 double g_progressLastX = 0.0;
 double g_progressLastY = 0.0;
 double g_progressLastThetaDeg = 0.0;
+std::atomic<bool> g_hasChainedMinVoltage{false};
+double g_chainedLeftMv = 0.0;
+double g_chainedRightMv = 0.0;
 } // namespace
+
+void setChainedMinVoltage(double leftMv, double rightMv) {
+    g_chainedLeftMv = leftMv;
+    g_chainedRightMv = rightMv;
+    g_hasChainedMinVoltage.store(true, std::memory_order_release);
+}
+
+bool takeChainedMinVoltage(double& leftMv, double& rightMv) {
+    if (!g_hasChainedMinVoltage.load(std::memory_order_acquire)) {
+        return false;
+    }
+    leftMv = g_chainedLeftMv;
+    rightMv = g_chainedRightMv;
+    g_hasChainedMinVoltage.store(false, std::memory_order_release);
+    return true;
+}
+
+void clearChainedMinVoltage() {
+    g_hasChainedMinVoltage.store(false, std::memory_order_release);
+    g_chainedLeftMv = 0.0;
+    g_chainedRightMv = 0.0;
+}
 
 bool motionCancelled() { return g_motionCancelled.load(std::memory_order_acquire); }
 

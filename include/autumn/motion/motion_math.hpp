@@ -25,6 +25,20 @@ inline bool crossedPerpendicular(const Pose& pose, const Pose& target, Angle app
     return dy * -std::sin(th) <= dx * std::cos(th) + to_inches(earlyExit);
 }
 
+// mikLib half-plane (MIT 5977908): robot past the approach line toward target heading.
+inline bool isLineSettled(double xIn, double yIn, double targetXIn, double targetYIn, Angle targetHeading,
+                          double exitErrorIn) {
+    const double theta = to_radians(targetHeading);
+    const double dx = targetXIn - xIn;
+    const double dy = targetYIn - yIn;
+    return dy * std::cos(theta) <= -dx * std::sin(theta) + exitErrorIn;
+}
+
+inline bool isLineSettled(const Pose& pose, const Pose& target, double exitErrorIn) {
+    return isLineSettled(to_inches(pose.x), to_inches(pose.y), to_inches(target.x), to_inches(target.y), target.theta,
+                         exitErrorIn);
+}
+
 inline double lookaheadCurvature(const Pose& pose, const Pose& lookahead) {
     const double heading = M_PI / 2.0 - to_radians(pose.theta);
     const double dx = to_inches(lookahead.x) - to_inches(pose.x);

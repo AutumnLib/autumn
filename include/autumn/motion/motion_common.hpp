@@ -77,6 +77,11 @@ void driveScaled(pros::MotorGroup& left, pros::MotorGroup& right, double lateral
 bool motionCancelled();
 void setMotionCancelled(bool cancelled);
 
+// mikLib-style chained min voltage (millivolts per side magnitude); survives early line-settle exit/cancel.
+void setChainedMinVoltage(double leftMv, double rightMv);
+bool takeChainedMinVoltage(double& leftMv, double& rightMv);
+void clearChainedMinVoltage();
+
 // Path and heading progress for async wait helpers (LemLib distTraveled / RW waitUntil*).
 void resetMotionProgress();
 void sampleMotionProgress(const Pose& pose);

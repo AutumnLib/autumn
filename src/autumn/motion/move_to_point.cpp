@@ -42,6 +42,11 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
     double prevAngular = 0.0;
     bool close = false;
     std::optional<bool> prevSide;
+    std::optional<bool> prevLineSettled;
+    bool exitedForChain = false;
+    double chainLeftMv = 0.0;
+    double chainRightMv = 0.0;
+    const double lineExitIn = to_inches(params.earlyExitRange);
 
     const Pose initial = settings.poseGetter();
     target.theta = initial.angleTo(target);
@@ -55,6 +60,12 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
     Pose lastPose = initial;
     resetMotionProgress();
     sampleMotionProgress(initial);
+
+    double chainedLeft = 0.0;
+    double chainedRight = 0.0;
+    if (takeChainedMinVoltage(chainedLeft, chainedRight)) {
+        tankDrive(*settings.leftMotors, *settings.rightMotors, chainedLeft, chainedRight);
+    }
 
     while (!shouldExit(settings)) {
         if (pros::millis() - start > static_cast<std::uint32_t>(to_milliseconds(timeout))) {
@@ -74,7 +85,14 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
             close = true;
         }
 
-        const bool side = crossedPerpendicular(pose, target, target.theta, params.earlyExitRange);
+        const bool lineSettled = isLineSettled(pose, target, lineExitIn);
+        if (params.chainMinVoltageMv > 0.0 && prevLineSettled.has_value() && lineSettled != *prevLineSettled) {
+            exitedForChain = true;
+            break;
+        }
+        prevLineSettled = lineSettled;
+
+        const bool side = lineSettled;
         if (!prevSide.has_value()) {
             prevSide = side;
         }
@@ -109,6 +127,10 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
             const double sign = (params.reversed || lateralError < 0.0) ? -1.0 : 1.0;
             lateralOut = clampMinLateral(lateralOut, minLat, sign);
         }
+        if (params.chainMinVoltageMv > 0.0) {
+            const double sign = lateralOut >= 0.0 ? 1.0 : -1.0;
+            lateralOut = clampMinLateral(lateralOut, params.chainMinVoltageMv, sign);
+        }
 
         if (close && lateralLarge.getExit() && lateralSmall.getExit()) {
             break;
@@ -117,11 +139,19 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
         prevLateral = lateralOut;
         prevAngular = angularOut;
         driveScaled(*settings.leftMotors, *settings.rightMotors, lateralOut, angularOut, settings.maxVoltage);
+        chainLeftMv = lateralOut + angularOut;
+        chainRightMv = lateralOut - angularOut;
         pros::Task::delay_until(&prevTick, 10);
     }
 
-    if (minLat <= 0.0) {
+    if (exitedForChain && params.chainMinVoltageMv > 0.0) {
+        const double peak = std::max({std::abs(chainLeftMv), std::abs(chainRightMv), params.chainMinVoltageMv});
+        const double scale = params.chainMinVoltageMv / peak;
+        setChainedMinVoltage(chainLeftMv * scale, chainRightMv * scale);
+        tankDrive(*settings.leftMotors, *settings.rightMotors, chainLeftMv * scale, chainRightMv * scale);
+    } else if (minLat <= 0.0 && params.chainMinVoltageMv <= 0.0) {
         tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+        clearChainedMinVoltage();
     }
 }
 

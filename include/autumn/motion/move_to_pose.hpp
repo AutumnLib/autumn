@@ -16,6 +16,8 @@ struct MoveToPoseParams {
     Number minLateralSpeed = Number(0.0);
     Number maxAngularSpeed = Number(1.0);
     Length earlyExitRange = 0_in;
+    // Non-zero: exit on mikLib line-settle flip and hold this side voltage for chaining (mV).
+    double chainMinVoltageMv = 0.0;
 };
 
 void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettings settings);
