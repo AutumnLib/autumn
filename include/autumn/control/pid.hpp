@@ -16,6 +16,11 @@ public:
     double update(double error);
     double update(double error, Time deltaTime);
 
+    double kP() const { return kP_; }
+    double kI() const { return kI_; }
+    double kD() const { return kD_; }
+    double windupRange() const { return windupRange_; }
+
     void setGains(double kP, double kI, double kD);
     /// Sets the integral reset band. See the constructor for units and the 0 = disabled rule.
     void setWindupRange(double windupRange);

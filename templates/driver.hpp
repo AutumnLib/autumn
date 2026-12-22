@@ -1,34 +1,47 @@
 #pragma once
 
-#include "autumn/chassis/context_chassis.hpp"
-#include "autumn/core/abstract_driver.hpp"
-#include "autumn/core/context.hpp"
+#include "autumn/chassis/chassis.hpp"
 #include "config.hpp"
 
-class TemplateDriver : public autumn::AbstractDriver<TemplateConfig> {
+#include "pros/misc.hpp"
+#include "pros/rtos.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <utility>
+#include <vector>
+
+class TemplateDriver {
 public:
-    explicit TemplateDriver(autumn::AutumnContext<TemplateConfig>& context, autumn::ContextChassis<TemplateConfig>& chassis)
-        : AbstractDriver(context), chassis_(chassis) {
-        // Example secondary driver task: runs on its own pros::Task alongside
-        // run(). Reads config() like the main loop. Replace the body with real
-        // mechanism code (intake, lift, etc.).
+    TemplateDriver(TemplateConfig& config, autumn::Chassis& chassis) : config_(config), chassis_(chassis) {
         registerTask([this] {
             while (true) {
-                (void)config(); // touch config so the DI path is exercised
+                (void)config_;
                 delayLoop();
             }
         });
     }
 
-    void run() override {
+    void run() {
         while (true) {
-            const int forward = config().controller.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
-            const int turn = config().controller.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
+            const int forward = config_.controller.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y);
+            const int turn = config_.controller.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X);
             chassis_.arcade(forward, turn);
             delayLoop();
         }
     }
 
+    void onStart() {}
+    void onEnd() {}
+
+    const std::vector<std::function<void()>>& tasks() const { return tasks_; }
+
 private:
-    autumn::ContextChassis<TemplateConfig>& chassis_;
+    void registerTask(std::function<void()> task) { tasks_.push_back(std::move(task)); }
+
+    void delayLoop(std::uint32_t delayMs = 10) const { pros::delay(delayMs); }
+
+    TemplateConfig& config_;
+    autumn::Chassis& chassis_;
+    std::vector<std::function<void()>> tasks_;
 };

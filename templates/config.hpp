@@ -1,14 +1,14 @@
 #pragma once
 
 #include "autumn/chassis/drive_curve.hpp"
-#include "autumn/core/abstract_config.hpp"
+#include "autumn/config.hpp"
 #include "autumn/localization/tracking_wheel.hpp"
 
 #include "pros/imu.hpp"
 #include "pros/motor_group.hpp"
 #include "pros/rotation.hpp"
 
-struct TemplateConfig : autumn::AbstractConfig {
+struct TemplateConfig {
     pros::Controller controller{pros::E_CONTROLLER_MASTER};
 
     pros::MotorGroup leftMotors{-5, 4, -3};
@@ -23,4 +23,7 @@ struct TemplateConfig : autumn::AbstractConfig {
 
     autumn::ExpoDriveCurve throttleCurve{3, 10, 1.019};
     autumn::ExpoDriveCurve steerCurve{3, 10, 1.019};
+
+    autumn::DrivetrainSpec drivetrain{};
+    autumn::PIDDefaults pidDefaults{};
 };

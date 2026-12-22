@@ -2,9 +2,6 @@
 #include "doctest.h"
 
 #include "autumn/chassis/chassis.hpp"
-#include "autumn/chassis/context_chassis.hpp"
-#include "autumn/core/abstract_config.hpp"
-#include "autumn/core/context.hpp"
 #include "autumn/localization/odometry.hpp"
 #include "autumn/motion/motion_common.hpp"
 
@@ -56,8 +53,6 @@ struct ChassisRig {
         odometry.update();
     }
 };
-
-struct ScaleConfig : AbstractConfig {};
 
 } // namespace
 
@@ -168,28 +163,30 @@ TEST_CASE("Chassis honours the smallError settle window") {
     }
 }
 
-TEST_CASE("ContextChassis motion settings run in millivolts, not a normalized unit") {
-    // The struct default was switched to 1.0 while ContextChassis never set it, so every
-    // ContextChassis motion clamps to full power for the whole move.
+TEST_CASE("Chassis motion settings run in millivolts, not a normalized unit") {
     pros::testing::resetClock();
     setMotionCancelled(false);
-    ScaleConfig config;
-    AutumnContext<ScaleConfig> context(config);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
     DiffDriveSim sim;
     sim.tauSec = 0.03;
     sim.bindDrive(&left, &right);
-    Odometry odometry(OdomConfig{});
-    ContextChassis<ScaleConfig> chassis(context, odometry, left, right);
+    OdomConfig config;
+    config.trackWidth = 10.5_in;
+    config.leftMotors = &left;
+    config.rightMotors = &right;
+    Odometry odometry(config);
+    Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03, 5.0},
+                    ControllerSettings{3.0, 0.0, 0.2, 5.0}, OdomSensorSet{}, odometry);
 
-    const MotionSettings settings = chassis.motionSettings();
+    const MotionSettings settings = chassis.settings();
     CHECK(settings.maxVoltage == 12000.0);
 
     int saturatedTicks = 0;
     int totalTicks = 0;
     pros::testing::setDelayHook([&](std::uint32_t milliseconds) {
         sim.step(milliseconds);
+        odometry.update();
         ++totalTicks;
         if (std::abs(left.commandedVoltage()) >= 11990) {
             ++saturatedTicks;
@@ -197,7 +194,6 @@ TEST_CASE("ContextChassis motion settings run in millivolts, not a normalized un
     });
     moveToPoint(Pose(0.0, 36.0, 0.0), 2000_ms, {}, settings);
     pros::testing::setDelayHook(nullptr);
-    // A proportional controller must spend part of the move below full scale.
     CHECK(saturatedTicks < totalTicks);
     CHECK(sim.y() > 30.0);
 }
