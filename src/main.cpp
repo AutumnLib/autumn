@@ -35,7 +35,7 @@ std::unique_ptr<pros::Task> poseDisplayTask;
 
 void initialize() {
     odometry.calibrateImu();
-    odometry.start();
+    chassis.start();
 
     for (const auto& route : templateAuto.getRoutes().routes) {
         autonSelector.addRoutine(route.name, route.routine);

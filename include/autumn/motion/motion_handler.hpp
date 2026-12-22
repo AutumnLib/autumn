@@ -7,13 +7,13 @@
 
 namespace autumn {
 namespace localization {
-class Fusion;
+class Resolver;
 } // namespace localization
 } // namespace autumn
 
 namespace autumn::motion_handler {
 
-void setFusion(localization::Fusion* fusion);
+void setResolver(localization::Resolver* resolver);
 
 void move(std::function<void()> motion);
 bool isMoving();

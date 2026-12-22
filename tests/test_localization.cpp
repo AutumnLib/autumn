@@ -2,7 +2,7 @@
 #include "doctest.h"
 
 #include "autumn/localization/ekf.hpp"
-#include "autumn/localization/fusion.hpp"
+#include "autumn/localization/resolver.hpp"
 #include "autumn/localization/mcl.hpp"
 #include "autumn/localization/math.hpp"
 #include "autumn/localization/relocalize.hpp"
@@ -372,7 +372,7 @@ TEST_CASE("local grid refine lowers innovation for offset MCL poses") {
     CHECK(after < before);
 }
 
-TEST_CASE("motion_handler toggles fusion suppress for async motions") {
+TEST_CASE("motion_handler toggles resolver suppress for async motions") {
     pros::testing::resetClock();
     setMotionCancelled(false);
 
@@ -381,33 +381,33 @@ TEST_CASE("motion_handler toggles fusion suppress for async motions") {
     odom.reset(Pose{});
 
     autumn::localization::LocalizationConfig locCfg{};
-    autumn::localization::Fusion fusion;
-    fusion.configure(locCfg, odom);
-    motion_handler::setFusion(&fusion);
+    autumn::localization::Resolver resolver;
+    resolver.configure(locCfg, odom);
+    motion_handler::setResolver(&resolver);
 
     bool sawSuppressedWhileMoving = false;
     motion_handler::move([&] {
         for (int i = 0; i < 10; ++i) {
-            if (fusion.isMotionCorrectionSuppressed()) {
+            if (resolver.isMotionCorrectionSuppressed()) {
                 sawSuppressedWhileMoving = true;
             }
             pros::delay(5);
         }
     });
     while (motion_handler::isMoving()) {
-        if (fusion.isMotionCorrectionSuppressed()) {
+        if (resolver.isMotionCorrectionSuppressed()) {
             sawSuppressedWhileMoving = true;
         }
         pros::delay(1);
     }
 
     CHECK(sawSuppressedWhileMoving);
-    CHECK_FALSE(fusion.isMotionCorrectionSuppressed());
+    CHECK_FALSE(resolver.isMotionCorrectionSuppressed());
 
-    motion_handler::setFusion(nullptr);
+    motion_handler::setResolver(nullptr);
 }
 
-TEST_CASE("fusion trace CSV captures MCL rows when enabled") {
+TEST_CASE("resolver trace CSV captures MCL rows when enabled") {
     pros::testing::resetClock();
 
     pros::Distance front(7);
@@ -424,8 +424,8 @@ TEST_CASE("fusion trace CSV captures MCL rows when enabled") {
     autumn::localization::LocalizationConfig locCfg{};
     locCfg.mcl.numParticles = 80;
     locCfg.mcl.minActiveSensors = 2;
-    locCfg.fusion.mclPeriodMs = 15;
-    locCfg.fusion.ekfPeriodMs = 10;
+    locCfg.resolver.mclPeriodMs = 15;
+    locCfg.resolver.ekfPeriodMs = 10;
     locCfg.sensors[1] = autumn::localization::SensorConfig{.sensor = &front,
                                                              .dx = 0.0f,
                                                              .dy = 4.0f,
@@ -438,27 +438,27 @@ TEST_CASE("fusion trace CSV captures MCL rows when enabled") {
         .dtheta = static_cast<float>(-M_PI / 2.0),
         .minConfidence = 20};
 
-    autumn::localization::clearFusionTraceBuffer();
-    autumn::localization::Fusion fusion;
-    fusion.configure(locCfg, odom);
-    fusion.resetFilters(Pose{0.0, 20.0, 0.0});
-    fusion.start();
+    autumn::localization::clearResolverTraceBuffer();
+    autumn::localization::Resolver resolver;
+    resolver.configure(locCfg, odom);
+    resolver.resetFilters(Pose{0.0, 20.0, 0.0});
+    resolver.start();
     odom.start();
     for (int i = 0; i < 25; ++i) {
         pros::delay(10);
     }
-    fusion.stop();
+    resolver.stop();
     odom.stop();
 
-    REQUIRE(autumn::localization::fusionTraceRowCount() > 0);
-    const std::string csv = autumn::localization::flushFusionTraceCsv();
+    REQUIRE(autumn::localization::resolverTraceRowCount() > 0);
+    const std::string csv = autumn::localization::flushResolverTraceCsv();
     CHECK(csv.find("=== LOCALIZATION TRACE CSV ===") != std::string::npos);
     CHECK(csv.find("time_ms,odom_x") != std::string::npos);
     CHECK(csv.find("=== END LOCALIZATION TRACE CSV ===") != std::string::npos);
-    CHECK(autumn::localization::fusionTraceRowCount() == 0);
+    CHECK(autumn::localization::resolverTraceRowCount() == 0);
 }
 
-TEST_CASE("fusion softens a single odom seq gap without snapping EKF to odom") {
+TEST_CASE("resolver softens a single odom seq gap without snapping EKF to odom") {
     pros::testing::resetClock();
 
     OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
@@ -466,22 +466,22 @@ TEST_CASE("fusion softens a single odom seq gap without snapping EKF to odom") {
     odom.reset(Pose{});
 
     autumn::localization::LocalizationConfig locCfg{};
-    locCfg.fusion.ekfPeriodMs = 5;
-    locCfg.fusion.mclPeriodMs = 100;
-    locCfg.fusion.odomSeqGapResetThreshold = 2;
+    locCfg.resolver.ekfPeriodMs = 5;
+    locCfg.resolver.mclPeriodMs = 100;
+    locCfg.resolver.odomSeqGapResetThreshold = 2;
 
-    autumn::localization::Fusion fusion;
-    fusion.configure(locCfg, odom);
-    fusion.start();
+    autumn::localization::Resolver resolver;
+    resolver.configure(locCfg, odom);
+    resolver.start();
     for (int i = 0; i < 8; ++i) {
         odom.update();
         pros::delay(6);
     }
-    fusion.resetFilters(Pose{18.0, 4.0, 0.0});
+    resolver.resetFilters(Pose{18.0, 4.0, 0.0});
     float ekfBefore = 0.0f;
     for (int waited = 0; waited < 200; waited += 10) {
         pros::delay(10);
-        ekfBefore = fusion.getDebug().ekfPose.x;
+        ekfBefore = resolver.getDebug().ekfPose.x;
         if (ekfBefore > 12.0f) {
             break;
         }
@@ -493,17 +493,17 @@ TEST_CASE("fusion softens a single odom seq gap without snapping EKF to odom") {
     float ekfAfter = 0.0f;
     for (int waited = 0; waited < 200; waited += 10) {
         pros::delay(10);
-        ekfAfter = fusion.getDebug().ekfPose.x;
+        ekfAfter = resolver.getDebug().ekfPose.x;
         if (ekfAfter > 0.0f) {
             break;
         }
     }
-    fusion.stop();
+    resolver.stop();
 
     CHECK(ekfAfter > 8.0f);
 }
 
-TEST_CASE("fusion hard-resets EKF on seq gap when threshold is legacy one") {
+TEST_CASE("resolver hard-resets EKF on seq gap when threshold is legacy one") {
     pros::testing::resetClock();
 
     OdomConfig odomCfg{.trackWidth = 10_in, .wheelDiameter = 4_in};
@@ -511,22 +511,22 @@ TEST_CASE("fusion hard-resets EKF on seq gap when threshold is legacy one") {
     odom.reset(Pose{});
 
     autumn::localization::LocalizationConfig locCfg{};
-    locCfg.fusion.ekfPeriodMs = 5;
-    locCfg.fusion.mclPeriodMs = 100;
-    locCfg.fusion.odomSeqGapResetThreshold = 1;
+    locCfg.resolver.ekfPeriodMs = 5;
+    locCfg.resolver.mclPeriodMs = 100;
+    locCfg.resolver.odomSeqGapResetThreshold = 1;
 
-    autumn::localization::Fusion fusion;
-    fusion.configure(locCfg, odom);
-    fusion.start();
+    autumn::localization::Resolver resolver;
+    resolver.configure(locCfg, odom);
+    resolver.start();
     for (int i = 0; i < 8; ++i) {
         odom.update();
         pros::delay(6);
     }
-    fusion.resetFilters(Pose{18.0, 4.0, 0.0});
+    resolver.resetFilters(Pose{18.0, 4.0, 0.0});
     float ekfBefore = 0.0f;
     for (int waited = 0; waited < 200; waited += 10) {
         pros::delay(10);
-        ekfBefore = fusion.getDebug().ekfPose.x;
+        ekfBefore = resolver.getDebug().ekfPose.x;
         if (ekfBefore > 12.0f) {
             break;
         }
@@ -538,12 +538,12 @@ TEST_CASE("fusion hard-resets EKF on seq gap when threshold is legacy one") {
     float ekfAfter = ekfBefore;
     for (int waited = 0; waited < 200; waited += 10) {
         pros::delay(10);
-        ekfAfter = fusion.getDebug().ekfPose.x;
+        ekfAfter = resolver.getDebug().ekfPose.x;
         if (ekfAfter < ekfBefore - 8.0f) {
             break;
         }
     }
-    fusion.stop();
+    resolver.stop();
 
     CHECK(ekfAfter < 6.0f);
 }

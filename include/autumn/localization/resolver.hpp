@@ -1,5 +1,6 @@
 #pragma once
 
+#include "autumn/localization/ipose_source.hpp"
 #include "autumn/localization/localization_config.hpp"
 #include "autumn/localization/math.hpp"
 #include "autumn/util/pose.hpp"
@@ -7,7 +8,8 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#if defined(AUTUMN_FUSION_TRACE)
+#include <vector>
+#if defined(AUTUMN_RESOLVER_TRACE)
 #include <string>
 #endif
 
@@ -17,8 +19,8 @@ class Odometry;
 
 namespace localization {
 
-struct FusionDebug {
-    LocPose fusedPose{};
+struct ResolverDebug {
+    LocPose resolvedPose{};
     LocPose mclPose{};
     LocPose ekfPose{};
     float mclConfidence = 0.0f;
@@ -41,10 +43,12 @@ enum CorrectionRejectMask : std::uint32_t {
     kRejectMotionSuppressed = 1u << 9,
 };
 
-/** MCL + EKF fusion task that corrects Odometry pose with gated range updates. */
-class Fusion {
+/** MCL + EKF resolver task that corrects Odometry pose with gated range updates. */
+class Resolver {
 public:
     void configure(const LocalizationConfig& config, Odometry& odom);
+
+    void setExtraPoseSources(const std::vector<IPoseSource*>& sources);
 
     void start();
     void stop();
@@ -58,8 +62,8 @@ public:
     void clearBoundaryReanchor();
     bool applyStagedBoundaryReanchor();
 
-    Pose getFusedPose() const;
-    FusionDebug getDebug() const;
+    Pose getResolvedPose() const;
+    ResolverDebug getDebug() const;
 
     void resetFilters(Pose pose);
 
@@ -68,11 +72,11 @@ public:
     bool configured_ = false;
 };
 
-#if defined(AUTUMN_FUSION_TRACE)
-/** Returns buffered fusion rows as an NlGanma-style CSV block and clears the buffer. */
-std::string flushFusionTraceCsv();
-void clearFusionTraceBuffer();
-std::size_t fusionTraceRowCount();
+#if defined(AUTUMN_RESOLVER_TRACE)
+/** Returns buffered resolver rows as an NlGanma-style CSV block and clears the buffer. */
+std::string flushResolverTraceCsv();
+void clearResolverTraceBuffer();
+std::size_t resolverTraceRowCount();
 #endif
 
 } // namespace localization
