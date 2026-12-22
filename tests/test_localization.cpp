@@ -262,6 +262,41 @@ TEST_CASE("solveDirectWallPose vetoes mirror-ambiguous center pose") {
     }
 }
 
+TEST_CASE("MCL finish correction recovers after collapsed scan likelihood") {
+    autumn::localization::FieldConfig field{};
+    const autumn::localization::LocPose truth{-24.0f, -30.0f, 0.0f};
+
+    pros::Distance left(50);
+    pros::Distance front(51);
+    std::array<autumn::localization::SensorConfig, 4> sensors{};
+    sensors[0] = {.sensor = &left, .dx = -5.0f, .dy = 0.0f, .dtheta = static_cast<float>(-M_PI / 2.0), .maxRange = 120.0f};
+    sensors[1] = {.sensor = &front, .dx = 0.0f, .dy = 4.0f, .dtheta = 0.0f, .maxRange = 120.0f};
+
+    autumn::localization::MCLConfig mclCfg{};
+    mclCfg.numParticles = 120;
+    mclCfg.finishCorrectionFreshFraction = 0.25f;
+    mclCfg.finishCorrectionLikelihoodRatio = 0.95f;
+    mclCfg.resampleEssRatio = 1.0f; // always resample so reinjection runs
+
+    setSensorDistanceForPose(left, sensors[0], truth, field);
+    setSensorDistanceForPose(front, sensors[1], truth, field);
+
+    autumn::localization::MCL mcl;
+    mcl.configure(field, mclCfg, sensors);
+    mcl.reset(truth);
+    REQUIRE(mcl.update().valid);
+
+    left.setDistanceMm(static_cast<std::int32_t>(2.0 * 25.4));
+    front.setDistanceMm(static_cast<std::int32_t>(2.0 * 25.4));
+    (void)mcl.update();
+
+    setSensorDistanceForPose(left, sensors[0], truth, field);
+    setSensorDistanceForPose(front, sensors[1], truth, field);
+    const auto recovered = mcl.update();
+    CHECK(recovered.valid);
+    CHECK(recovered.pose.distance(truth) < 10.0f);
+}
+
 TEST_CASE("MCL alias recovery reseed converges on wall-consistent readings") {
     autumn::localization::FieldConfig field{};
     const autumn::localization::LocPose truth{-24.0f, -30.0f, 0.0f};

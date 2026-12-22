@@ -159,6 +159,8 @@ void MCL::configure(const FieldConfig& field, const MCLConfig& cfg, const std::a
 
 void MCL::reset(const autumn::localization::LocPose& pose, bool clampLocalSeed) {
     haveLastUsedDistance_.fill(false);
+    finishLikelihoodSlow_ = 0.0f;
+    finishLikelihoodFast_ = 0.0f;
     if (!configured_) return;
 
     particles_.clear();
@@ -425,31 +427,48 @@ MCLMeasurement MCL::update(const std::array<SensorObservation, 4>& observations)
         outlierMultiplier[static_cast<size_t>(k)] = std::min(cfg_.outlierWeight, boundaryLikelihood);
     }
     float weights_sum = 0.0f;
+    float meanScanLikelihood = 0.0f;
 
     for (auto& p : particles_) {
         // Carry forward the previous normalized particle weight when resampling
         // is skipped so the posterior accumulates across scans.
         float w = std::isfinite(p.weight) ? p.weight : cfg_.minWeight;
+        float scanLikelihood = 1.0f;
         for (int k = 0; k < activeCount; ++k) {
             const auto& s = sensors_[active[k].idx];
             const float predicted = expectedDistance(p, s);
             const float confScale = active[k].confidenceScale;
 
-            if (predicted <= 0.0f) {
-                w *= cfg_.minWeight;
-                continue;
+            float factor = cfg_.minWeight;
+            if (predicted > 0.0f) {
+                const float error = predicted - active[k].measurement;
+                if (std::fabs(error) > cfg_.outlierThreshold) {
+                    factor = outlierMultiplier[static_cast<size_t>(k)];
+                } else {
+                    // Blend Gaussian likelihood toward uniform based on confidence
+                    const float likelihood = gaussianPdf(error, sigma);
+                    factor = confScale * likelihood + (1.0f - confScale) * uniformLikelihood;
+                }
             }
-            const float error = predicted - active[k].measurement;
-            if (std::fabs(error) > cfg_.outlierThreshold) {
-                w *= outlierMultiplier[static_cast<size_t>(k)];
-            } else {
-                // Blend Gaussian likelihood toward uniform based on confidence
-                const float likelihood = gaussianPdf(error, sigma);
-                w *= confScale * likelihood + (1.0f - confScale) * uniformLikelihood;
-            }
+            w *= factor;
+            scanLikelihood *= factor;
         }
         p.weight = w;
         weights_sum += w;
+        meanScanLikelihood += scanLikelihood;
+    }
+
+    if (cfg_.numParticles > 0) {
+        meanScanLikelihood /= static_cast<float>(cfg_.numParticles);
+    }
+    if (finishLikelihoodSlow_ <= 0.0f) {
+        finishLikelihoodSlow_ = meanScanLikelihood;
+        finishLikelihoodFast_ = meanScanLikelihood;
+    } else {
+        const float slowAlpha = clampf(cfg_.finishCorrectionSlowAlpha, 0.0f, 1.0f);
+        const float fastAlpha = clampf(cfg_.finishCorrectionFastAlpha, 0.0f, 1.0f);
+        finishLikelihoodSlow_ += slowAlpha * (meanScanLikelihood - finishLikelihoodSlow_);
+        finishLikelihoodFast_ += fastAlpha * (meanScanLikelihood - finishLikelihoodFast_);
     }
 
     if (weights_sum < cfg_.minWeight) {
@@ -553,6 +572,13 @@ MCLMeasurement MCL::update(const std::array<SensorObservation, 4>& observations)
                     p.x = prevX;
                     p.y = prevY;
                 }
+            }
+        }
+
+        if (cfg_.finishCorrectionFreshFraction > 0.0f && finishLikelihoodSlow_ > 1e-12f) {
+            const float ratio = finishLikelihoodFast_ / finishLikelihoodSlow_;
+            if (ratio < cfg_.finishCorrectionLikelihoodRatio) {
+                injectFinishCorrectionFreshParticles();
             }
         }
     }
@@ -673,5 +699,47 @@ bool MCL::isInsideObstacle(float x, float y) const {
         }
     }
     return false;
+}
+
+void MCL::injectFinishCorrectionFreshParticles() {
+    if (!configured_ || particles_.empty()) {
+        return;
+    }
+    const float minX = std::min(field_.minX + field_.fieldMargin, field_.maxX - field_.fieldMargin);
+    const float maxX = std::max(field_.minX + field_.fieldMargin, field_.maxX - field_.fieldMargin);
+    const float minY = std::min(field_.minY + field_.fieldMargin, field_.maxY - field_.fieldMargin);
+    const float maxY = std::max(field_.minY + field_.fieldMargin, field_.maxY - field_.fieldMargin);
+    std::uniform_real_distribution<float> dist_field_x(minX, maxX);
+    std::uniform_real_distribution<float> dist_field_y(minY, maxY);
+    std::uniform_real_distribution<float> dist_theta(-static_cast<float>(M_PI), static_cast<float>(M_PI));
+
+    const int freshCount = static_cast<int>(
+        std::round(clampf(cfg_.finishCorrectionFreshFraction, 0.0f, 1.0f) * static_cast<float>(cfg_.numParticles)));
+    if (freshCount <= 0) {
+        return;
+    }
+    const float uniformWeight = 1.0f / static_cast<float>(cfg_.numParticles);
+    const int startIdx = std::max(0, cfg_.numParticles - freshCount);
+    for (int i = startIdx; i < cfg_.numParticles; ++i) {
+        Particle& particle = particles_[static_cast<size_t>(i)];
+        bool placed = false;
+        for (int attempt = 0; attempt < 64; ++attempt) {
+            const float x = dist_field_x(rng_);
+            const float y = dist_field_y(rng_);
+            if (isInsideObstacle(x, y)) {
+                continue;
+            }
+            particle.x = x;
+            particle.y = y;
+            particle.theta = dist_theta(rng_);
+            placed = true;
+            break;
+        }
+        if (!placed) {
+            particle.x = clampf(particle.x, minX, maxX);
+            particle.y = clampf(particle.y, minY, maxY);
+        }
+        particle.weight = uniformWeight;
+    }
 }
 } // namespace autumn::localization

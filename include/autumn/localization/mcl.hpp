@@ -95,6 +95,11 @@ struct MCLConfig { // TUNE
         float aliasRecoveryInitStdXY = 24.0f; // inches; large enough to spread particles field-wide on 144" fields
         /** Ignore a new reading when it changes less than this vs the last used sample (inches, 0=off). */
         float readingDebounceIn = 0.0f;
+        /** RW finishCorrection EMA alphas and fresh-particle reinjection after resample. */
+        float finishCorrectionSlowAlpha = 0.05f;
+        float finishCorrectionFastAlpha = 0.35f;
+        float finishCorrectionFreshFraction = 0.12f;
+        float finishCorrectionLikelihoodRatio = 0.42f;
 };
 
 struct MCLMeasurement {
@@ -141,7 +146,10 @@ class MCL {
         float measurementShiftY_ = 0.0f;
         std::array<float, 4> lastUsedDistance_ {};
         std::array<bool, 4> haveLastUsedDistance_ {};
+        float finishLikelihoodSlow_ = 0.0f;
+        float finishLikelihoodFast_ = 0.0f;
 
+        void injectFinishCorrectionFreshParticles();
         float raycastToField(float sx, float sy, float dirX, float dirY) const;
         float expectedDistance(const Particle& p, const SensorConfig& sensor) const;
         bool isInsideObstacle(float x, float y) const;
