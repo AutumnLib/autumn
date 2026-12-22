@@ -27,6 +27,8 @@ public:
 
     MotionSettings settings();
 
+    void replaceSettings(MotionSettings settings);
+
     localization::Resolver* resolver();
     const localization::Resolver* resolver() const;
 

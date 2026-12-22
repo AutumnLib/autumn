@@ -16,6 +16,7 @@
 #include "pros/motor_group.hpp"
 #include "pros/rtos.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <utility>
@@ -64,6 +65,10 @@ inline MotionFields makeDefaultMotionFields(const Drivetrain& drivetrain, Contro
     fields.angular =
         std::make_unique<PidController>(PID(angular.kP, angular.kI, angular.kD, angular.windupRange, true));
     fields.resolver = nullptr;
+    fields.settings.leftMotors = drivetrain.left;
+    fields.settings.rightMotors = drivetrain.right;
+    fields.settings.trackWidth = inches(drivetrain.trackWidthIn);
+    fields.settings.maxVoltage = 12000.0;
     return fields;
 }
 
@@ -101,7 +106,9 @@ public:
           steer_{},
           lateralSettings_{},
           angularSettings_{},
-          sensors_{} {}
+          sensors_{} {
+        seedMotionSettings();
+    }
 
     Pose getPose() const { return motion_.getPose(); }
     void setPose(const Pose& pose) {
@@ -115,33 +122,45 @@ public:
     }
 
     void calibrateImu() { motion_.odometry().calibrateImu(); }
+
+    // Refresh Motion-owned settings from this facade (motors, PIDs, settle windows).
+    void refreshMotionSettings() { seedMotionSettings(); }
+
     void start() { motion_.start(); }
     void stop() { motion_.stop(); }
 
-    void arcade(double forward, double turn) {
-        constexpr double stickToMv = 12000.0 / 127.0;
-        motion_.drivetrain().setVoltage(
-            ChassisVoltageCommand{throttle_.curve(forward) * stickToMv, 0.0, steer_.curve(turn) * stickToMv});
+    void setBrakeMode(pros::motor_brake_mode_e_t mode) { motion_.drivetrain().setBrakeMode(mode); }
+
+    void tank(int left, int right, bool disableDriveCurve = false) {
+        const double leftStick =
+            disableDriveCurve ? static_cast<double>(left) : throttle_.curve(static_cast<double>(left));
+        const double rightStick =
+            disableDriveCurve ? static_cast<double>(right) : throttle_.curve(static_cast<double>(right));
+        applyWheelSticks(leftStick, rightStick);
     }
 
-    void curvature(double forward, double turn) {
-        const double f = throttle_.curve(forward);
-        const double t = steer_.curve(turn);
+    void arcade(int throttle, int turn, bool disableDriveCurve = false, float desaturateBias = 0.5f) {
+        double forward = disableDriveCurve ? static_cast<double>(throttle)
+                                           : throttle_.curve(static_cast<double>(throttle));
+        double steer = disableDriveCurve ? static_cast<double>(turn) : steer_.curve(static_cast<double>(turn));
+        desaturateArcade(forward, steer, 127.0, static_cast<double>(desaturateBias));
+        setArcadeSticks(forward, steer);
+    }
+
+    void curvature(int throttle, int turn, bool disableDriveCurve = false) {
+        const double forward = disableDriveCurve ? static_cast<double>(throttle)
+                                                 : throttle_.curve(static_cast<double>(throttle));
+        const double steer = disableDriveCurve ? static_cast<double>(turn) : steer_.curve(static_cast<double>(turn));
         double leftOut = 0.0;
         double rightOut = 0.0;
-        if (std::abs(f) < 1e-3) {
-            leftOut = t;
-            rightOut = -t;
+        if (std::abs(forward) < 1e-3) {
+            leftOut = steer;
+            rightOut = -steer;
         } else {
-            leftOut = f + std::abs(f) * t / 127.0;
-            rightOut = f - std::abs(f) * t / 127.0;
+            leftOut = forward + std::abs(forward) * steer / 127.0;
+            rightOut = forward - std::abs(forward) * steer / 127.0;
         }
-        constexpr double stickToMv = 12000.0 / 127.0;
-        motion_.drivetrain().setVoltage(ChassisVoltageCommand{
-            (leftOut + rightOut) / 2.0 * stickToMv,
-            0.0,
-            (leftOut - rightOut) / 2.0 * stickToMv,
-        });
+        applyWheelSticks(leftOut, rightOut);
     }
 
     IDrivetrain& drivetrainInterface() { return motion_.drivetrain(); }
@@ -280,7 +299,42 @@ private:
           steer_(steer),
           lateralSettings_(lateral),
           angularSettings_(angular),
-          sensors_(sensors) {}
+          sensors_(sensors) {
+        seedMotionSettings();
+    }
+
+    void seedMotionSettings() { motion_.replaceSettings(settings()); }
+
+    static void desaturateArcade(double& throttle, double& turn, double limit, double bias) {
+        const double left = throttle + turn;
+        const double right = throttle - turn;
+        const double maxPower = std::max(std::abs(left), std::abs(right));
+        if (maxPower <= limit) {
+            return;
+        }
+        const double leftPriority = std::abs(throttle + turn * bias) / maxPower;
+        const double rightPriority = std::abs(throttle - turn * bias) / maxPower;
+        const double scale = std::min(leftPriority, rightPriority) * limit / maxPower;
+        throttle *= scale;
+        turn *= scale;
+    }
+
+    void setArcadeSticks(double forward, double turn) {
+        constexpr double stickToMv = 12000.0 / 127.0;
+        motion_.drivetrain().setVoltage(
+            ChassisVoltageCommand{forward * stickToMv, 0.0, turn * stickToMv});
+    }
+
+    void applyWheelSticks(double leftStick, double rightStick) {
+        constexpr double stickToMv = 12000.0 / 127.0;
+        const double leftMv = leftStick * stickToMv;
+        const double rightMv = rightStick * stickToMv;
+        motion_.drivetrain().setVoltage(ChassisVoltageCommand{
+            (leftMv + rightMv) / 2.0,
+            0.0,
+            (leftMv - rightMv) / 2.0,
+        });
+    }
 
     // LemLib expresses slew on the 0-127 command scale; motions run in millivolts.
     // A zero slew in LemLib means "unlimited", which is what 1e9 enforces here.

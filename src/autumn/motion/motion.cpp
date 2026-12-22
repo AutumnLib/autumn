@@ -45,6 +45,8 @@ const localization::Resolver* Motion::resolver() const { return fields_.resolver
 
 MotionSettings Motion::settings() { return fields_.settings; }
 
+void Motion::replaceSettings(MotionSettings settings) { fields_.settings = std::move(settings); }
+
 void Motion::start() {
     if (started_) {
         return;
