@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <sstream>
+#include <string>
 #include <vector>
 
 namespace autumn {
@@ -112,6 +114,105 @@ PlannedPath resampleDense(const std::vector<PathWaypoint>& dense) {
 
 } // namespace
 
+ParsedPath parsePathText(const char* text, double defaultColumn3) {
+    ParsedPath parsed;
+    parsed.column3Unit = PathColumn3Unit::Raw;
+    if (text == nullptr || text[0] == '\0') {
+        return parsed;
+    }
+
+    std::istringstream stream(text);
+    std::string line;
+    bool afterEnd = false;
+    int settingsRead = 0;
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        const std::size_t first = line.find_first_not_of(" \t");
+        if (first == std::string::npos) {
+            continue;
+        }
+        const char* start = line.c_str() + first;
+        if (start[0] == '#') {
+            continue;
+        }
+        if (std::strncmp(start, "endData", 7) == 0) {
+            afterEnd = true;
+            continue;
+        }
+        if (afterEnd) {
+            if (settingsRead >= 2 ||
+                std::sscanf(start, "%lf", settingsRead == 0 ? &parsed.decelRate : &parsed.topSpeed) != 1) {
+                break;
+            }
+            settingsRead++;
+            continue;
+        }
+        double x = 0.0;
+        double y = 0.0;
+        double column3 = defaultColumn3;
+        if (std::sscanf(start, "%lf , %lf , %lf", &x, &y, &column3) >= 2 ||
+            std::sscanf(start, "%lf,%lf,%lf", &x, &y, &column3) >= 2) {
+            parsed.knots.push_back(PathKnot{x, y, column3});
+        }
+    }
+    return parsed;
+}
+
+void setPathColumn3Unit(ParsedPath& parsed, PathColumn3Unit unit) { parsed.column3Unit = unit; }
+
+double column3FractionCap(double column3) { return std::min(1.0, std::max(0.05, column3 / 127.0)); }
+
+std::vector<PathWaypoint> waypointsFromParsed(const ParsedPath& parsed) {
+    std::vector<PathWaypoint> waypoints;
+    waypoints.reserve(parsed.knots.size());
+    for (const PathKnot& knot : parsed.knots) {
+        double speedLimit = 1.0;
+        if (parsed.column3Unit == PathColumn3Unit::FractionCap) {
+            speedLimit = column3FractionCap(knot.column3);
+        }
+        waypoints.push_back(PathWaypoint{knot.xIn, knot.yIn, speedLimit});
+    }
+    return waypoints;
+}
+
+std::vector<double> pursuitCommandsFromParsed(const ParsedPath& parsed, const PlannedPath& planned) {
+    const std::size_t sampleCount = planned.samples.size();
+    std::vector<double> commands(sampleCount, 0.0);
+    if (parsed.knots.empty() || sampleCount == 0) {
+        return commands;
+    }
+    if (parsed.knots.size() == sampleCount) {
+        for (std::size_t i = 0; i < sampleCount; ++i) {
+            commands[i] = parsed.knots[i].column3;
+        }
+        return commands;
+    }
+
+    std::vector<double> knotDistance(parsed.knots.size(), 0.0);
+    for (std::size_t i = 1; i < parsed.knots.size(); ++i) {
+        knotDistance[i] = knotDistance[i - 1] + std::hypot(parsed.knots[i].xIn - parsed.knots[i - 1].xIn,
+                                                           parsed.knots[i].yIn - parsed.knots[i - 1].yIn);
+    }
+    std::size_t knot = 0;
+    for (std::size_t i = 0; i < sampleCount; ++i) {
+        const double distance = planned.samples[i].distanceIn;
+        while (knot + 1 < parsed.knots.size() && knotDistance[knot + 1] < distance) {
+            ++knot;
+        }
+        if (knot + 1 >= parsed.knots.size()) {
+            commands[i] = parsed.knots.back().column3;
+            continue;
+        }
+        const double span = knotDistance[knot + 1] - knotDistance[knot];
+        const double blend = span > 1e-9 ? (distance - knotDistance[knot]) / span : 0.0;
+        commands[i] = parsed.knots[knot].column3 +
+                      (parsed.knots[knot + 1].column3 - parsed.knots[knot].column3) * std::min(std::max(blend, 0.0), 1.0);
+    }
+    return commands;
+}
+
 PlannedPath plannedPathFromPolyline(const std::vector<PathWaypoint>& waypoints) {
     PlannedPath path;
     if (waypoints.empty()) {
@@ -140,6 +241,10 @@ PlannedPath plannedPathFromPolyline(const std::vector<PathWaypoint>& waypoints) 
         }
     }
     return path;
+}
+
+PlannedPath plannedPathFromPolylineResampled(const std::vector<PathWaypoint>& waypoints) {
+    return resampleDense(waypoints);
 }
 
 PlannedPath plannedPathFromWaypoints(const std::vector<PathWaypoint>& waypoints) {
@@ -175,38 +280,11 @@ PlannedPath plannedPathFromWaypoints(const std::vector<PathWaypoint>& waypoints)
 }
 
 PlannedPath plannedPathFromJerryIO(const char* text) {
+    ParsedPath parsed = parsePathText(text, 127.0);
     std::vector<PathWaypoint> points;
-    double decelRate = 0.0;
-    double topSpeed = 127.0;
-    int settingsRead = 0;
-    bool afterEnd = false;
-    const char* line = text;
-    while (line && *line) {
-        const char* next = std::strchr(line, '\n');
-        const std::size_t length = next ? static_cast<std::size_t>(next - line) : std::strlen(line);
-        char buffer[96];
-        const std::size_t copy = length < sizeof(buffer) - 1 ? length : sizeof(buffer) - 1;
-        std::memcpy(buffer, line, copy);
-        buffer[copy] = '\0';
-        if (copy > 0 && buffer[copy - 1] == '\r') {
-            buffer[copy - 1] = '\0';
-        }
-        const char* start = buffer + std::strspn(buffer, " \t");
-        double x = 0.0;
-        double y = 0.0;
-        double speed = 127.0;
-        if (std::strncmp(start, "endData", 7) == 0) {
-            afterEnd = true;
-        } else if (afterEnd) {
-            if (settingsRead >= 2 ||
-                std::sscanf(start, "%lf", settingsRead == 0 ? &decelRate : &topSpeed) != 1) {
-                break;
-            }
-            settingsRead++;
-        } else if (std::sscanf(start, "%lf , %lf , %lf", &x, &y, &speed) >= 2) {
-            points.push_back(PathWaypoint{x, y, speed});
-        }
-        line = next ? next + 1 : nullptr;
+    points.reserve(parsed.knots.size());
+    for (const PathKnot& knot : parsed.knots) {
+        points.push_back(PathWaypoint{knot.xIn, knot.yIn, knot.column3});
     }
 
     std::size_t n = points.size();
@@ -228,6 +306,8 @@ PlannedPath plannedPathFromJerryIO(const char* text) {
         return resampleDense(clean);
     }
 
+    const double decelRate = parsed.decelRate;
+    const double topSpeed = parsed.topSpeed;
     if (decelRate > 0.0 && clean[n - 1].speedLimit == 0.0) {
         std::size_t i = n - 1;
         while (i > 0) {
@@ -245,7 +325,7 @@ PlannedPath plannedPathFromJerryIO(const char* text) {
         }
     }
     for (std::size_t i = 0; i < n; ++i) {
-        clean[i].speedLimit = std::min(1.0, std::max(0.05, clean[i].speedLimit / 127.0));
+        clean[i].speedLimit = column3FractionCap(clean[i].speedLimit);
     }
     return resampleDense(clean);
 }
@@ -292,6 +372,15 @@ std::vector<double> planPathTimes(const PlannedPath& path, const std::vector<dou
         times[i] = times[i - 1] + gap / average;
     }
     return times;
+}
+
+PathPlan planPath(const PlannedPath& path, double maxSpeedIps, double maxAccelIps2, double maxLateralAccelIps2,
+                  double startSpeedIps, double endSpeedIps, bool limitStart) {
+    PathPlan plan;
+    plan.speedsIps = planPathSpeeds(path, maxSpeedIps, maxAccelIps2, maxLateralAccelIps2, startSpeedIps, endSpeedIps,
+                                    limitStart);
+    plan.timesSec = planPathTimes(path, plan.speedsIps);
+    return plan;
 }
 
 MotionProfile makeMotionProfile(double distanceIn, double maxSpeedIps, double maxAccelIps2, double startSpeedIps,

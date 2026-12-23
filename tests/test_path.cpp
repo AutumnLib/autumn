@@ -1,7 +1,9 @@
 #include "doctest.h"
 
 #include "autumn/control/feedforward.hpp"
+#include "autumn/motion/follow.hpp"
 #include "autumn/motion/path.hpp"
+#include "autumn/util/asset.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -263,4 +265,83 @@ TEST_CASE("golden path suite: following math matches RW c85557e") {
     const double volts = feedforwardVoltsRw(50.0, 0.0, 0.5, 0.18, 0.03);
     CHECK(volts == doctest::Approx(0.5 + 9.0).epsilon(1e-9));
     CHECK(feedforwardVoltsRw(-50.0, -100.0, 0.5, 0.18, 0.03) < 0.0);
+}
+
+TEST_CASE("path pipeline: parse keeps column 3 raw and one parser feeds jerryio") {
+    const std::string body = "0, 0, 80\n0, 24, 64\nendData\n";
+    asset pathAsset{reinterpret_cast<std::uint8_t*>(const_cast<char*>(body.data())), body.size()};
+    const ParsedPath parsed = parsePathAsset(pathAsset);
+    CHECK(parsed.column3Unit == PathColumn3Unit::Raw);
+    CHECK(parsed.knots.size() == 2);
+    CHECK(parsed.knots[0].column3 == doctest::Approx(80.0));
+    CHECK(parsed.knots[1].column3 == doctest::Approx(64.0));
+
+    ParsedPath tagged = parsed;
+    setPathColumn3Unit(tagged, PathColumn3Unit::Command0127);
+    const std::vector<PathWaypoint> commandWaypoints = waypointsFromParsed(tagged);
+    CHECK(commandWaypoints[0].speedLimit == doctest::Approx(1.0));
+
+    setPathColumn3Unit(tagged, PathColumn3Unit::FractionCap);
+    const std::vector<PathWaypoint> capWaypoints = waypointsFromParsed(tagged);
+    CHECK(capWaypoints[0].speedLimit == doctest::Approx(80.0 / 127.0).epsilon(1e-6));
+    CHECK(column3FractionCap(1.0) == doctest::Approx(0.05));
+
+    const ParsedPath jerry = parsePathText("0, 0, 127\n0, 12, 127\n0, 24, 64\nendData\n200\n100\n", 127.0);
+    CHECK(jerry.knots.size() == 3);
+    CHECK(jerry.knots.back().column3 == doctest::Approx(64.0));
+    CHECK(jerry.decelRate == doctest::Approx(200.0));
+    CHECK(jerry.topSpeed == doctest::Approx(100.0));
+}
+
+TEST_CASE("path pipeline: polyline resample fills heading and curvature") {
+    std::vector<PathWaypoint> knots;
+    knots.push_back(PathWaypoint{0.0, 0.0, 1.0});
+    knots.push_back(PathWaypoint{0.0, 24.0, 1.0});
+    knots.push_back(PathWaypoint{24.0, 24.0, 1.0});
+
+    const PlannedPath raw = plannedPathFromPolyline(knots);
+    CHECK(raw.samples.size() == knots.size());
+    CHECK(raw.samples[1].curvature == doctest::Approx(0.0));
+    CHECK(raw.samples[1].headingDeg == doctest::Approx(45.0).epsilon(1.0));
+
+    const PlannedPath resampled = plannedPathFromPolylineResampled(knots);
+    CHECK(resampled.samples.size() > knots.size());
+    CHECK(resampled.lengthIn == doctest::Approx(48.0).epsilon(0.05));
+    bool spacingOk = true;
+    for (std::size_t i = 1; i + 1 < resampled.samples.size(); ++i) {
+        const double gap = resampled.samples[i].distanceIn - resampled.samples[i - 1].distanceIn;
+        if (gap < 0.95 || gap > 1.05) {
+            spacingOk = false;
+        }
+    }
+    CHECK(spacingOk);
+
+    bool headingFilled = false;
+    bool curvatureFilled = false;
+    for (const PathSample& sample : resampled.samples) {
+        if (std::abs(sample.headingDeg) > 1.0) {
+            headingFilled = true;
+        }
+        if (std::abs(sample.curvature) > 1e-4) {
+            curvatureFilled = true;
+        }
+    }
+    CHECK(headingFilled);
+    CHECK(curvatureFilled);
+
+    CHECK(closestPathSample(resampled, 0.2, 10.0, 0) == 10);
+    double targetX = 0.0;
+    double targetY = 0.0;
+    CHECK(lookaheadPathPoint(resampled, 0.0, 10.0, 8.0, 10, targetX, targetY));
+}
+
+TEST_CASE("path pipeline: planPath builds speeds and times once") {
+    const PlannedPath straight =
+        plannedPathFromWaypoints({PathWaypoint{0.0, 0.0}, PathWaypoint{0.0, 48.0}});
+    const PathPlan plan = planPath(straight, 60.0, 120.0, 120.0, 0.0, 0.0, true);
+    CHECK(plan.speedsIps.size() == straight.samples.size());
+    CHECK(plan.timesSec.size() == straight.samples.size());
+    CHECK(plan.speedsIps.front() == doctest::Approx(0.0));
+    CHECK(plan.speedsIps.back() == doctest::Approx(0.0));
+    CHECK(plan.timesSec.back() > 0.0);
 }
