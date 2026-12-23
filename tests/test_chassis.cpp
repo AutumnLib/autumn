@@ -6,6 +6,7 @@
 #include "autumn/motion/motion_common.hpp"
 
 #include "pros/motor_group.hpp"
+#include "pros/screen.hpp"
 
 #include <cmath>
 #include <string>
@@ -196,4 +197,40 @@ TEST_CASE("Chassis motion settings run in millivolts, not a normalized unit") {
     pros::testing::setDelayHook(nullptr);
     CHECK(saturatedTicks < totalTicks);
     CHECK(sim.y() > 30.0);
+}
+
+TEST_CASE("Chassis calibrate can skip the IMU") {
+    pros::testing::resetClock();
+    pros::testing::setDelayHook(nullptr);
+    pros::screen::clearLastText();
+    ChassisRig rig;
+    rig.imu.setCalibrating(true);
+
+    const std::uint32_t beforeSkip = pros::millis();
+    rig.chassis.calibrate(false);
+    CHECK(pros::millis() == beforeSkip);
+    CHECK(pros::screen::lastText().empty());
+
+    rig.chassis.calibrate(true);
+    CHECK(pros::millis() > beforeSkip);
+}
+
+TEST_CASE("Chassis setPose and getPose accept LemLib radian overloads") {
+    ChassisRig rig;
+    CHECK(to_degrees(rig.chassis.getPose().theta) == autumn::test::absApprox(0.0, 1e-6));
+
+    rig.chassis.setPose(4.0, 8.0, 90.0);
+    CHECK(to_inches(rig.chassis.getPose().x) == autumn::test::absApprox(4.0, 1e-6));
+    CHECK(to_inches(rig.chassis.getPose().y) == autumn::test::absApprox(8.0, 1e-6));
+    CHECK(to_degrees(rig.chassis.getPose().theta) == autumn::test::absApprox(90.0, 1e-6));
+    CHECK(to_degrees(rig.chassis.getPose(false).theta) == autumn::test::absApprox(90.0, 1e-6));
+    CHECK(to_radians(rig.chassis.getPose(true).theta) == autumn::test::absApprox(M_PI / 2.0, 1e-6));
+
+    rig.chassis.setPose(1.0, 2.0, M_PI / 2.0, true);
+    CHECK(to_degrees(rig.chassis.getPose().theta) == autumn::test::absApprox(90.0, 1e-6));
+
+    rig.chassis.setPose(Pose(3.0, 5.0, 45.0), false);
+    CHECK(to_degrees(rig.chassis.getPose().theta) == autumn::test::absApprox(45.0, 1e-6));
+    rig.chassis.setPose(Pose(inches(3.0), inches(5.0), radians(M_PI / 4.0)), true);
+    CHECK(to_radians(rig.chassis.getPose(true).theta) == autumn::test::absApprox(M_PI / 4.0, 1e-6));
 }
