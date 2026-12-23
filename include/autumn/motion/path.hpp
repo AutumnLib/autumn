@@ -30,6 +30,9 @@ PlannedPath plannedPathFromWaypoints(const std::vector<PathWaypoint>& waypoints)
 // Polyline through waypoints without spline smoothing (CSV / pursuit paths).
 PlannedPath plannedPathFromPolyline(const std::vector<PathWaypoint>& waypoints);
 
+// LemLib v0.5 / path.jerryio export: parse, clean, then resample as a polyline (not Catmull–Rom).
+PlannedPath plannedPathFromJerryIO(const char* text);
+
 std::vector<double> planPathSpeeds(const PlannedPath& path, double maxSpeedIps, double maxAccelIps2,
                                      double maxLateralAccelIps2, double startSpeedIps, double endSpeedIps,
                                      bool limitStart);
