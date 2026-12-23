@@ -267,6 +267,18 @@ public:
         follow(path, inches(lookaheadInches), milliseconds(timeoutMs), reversed, params, async);
     }
 
+    // Planned path choices. Geometry and tracker are independent. Default follow() stays LemLib pursuit.
+    void followPath(const asset& path, Time timeout, bool reversed = false, PathFollowParams params = {},
+                    bool async = true) {
+        auto run = [=, this] { autumn::followPath(path, timeout, reversed, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void followPath(const asset& path, std::uint32_t timeoutMs, bool reversed = false, PathFollowParams params = {},
+                    bool async = true) {
+        followPath(path, milliseconds(timeoutMs), reversed, params, async);
+    }
+
     // The MotionSettings this facade hands to each motion. Public so a caller can
     // inspect or extend the wiring without duplicating it.
     MotionSettings settings() {

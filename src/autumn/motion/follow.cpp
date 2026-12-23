@@ -150,6 +150,132 @@ void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reverse
     followPursuit(planned, commands, lookahead, timeout, reversed, params, settings);
 }
 
+double pursuitHeadingSpeedScale(double headingErrorDeg) {
+    const double cosine = std::cos(headingErrorDeg * M_PI / 180.0);
+    return std::max(0.15, cosine);
+}
+
+void followPlannedPursuit(const PlannedPath& path, const PathPlan& plan, Length lookahead, Time timeout, bool reversed,
+                          bool exitAtEnd, MotionSettings settings) {
+    const std::size_t count = path.samples.size();
+    if (count < 2 || plan.speedsIps.size() != count || settings.poseGetter == nullptr) {
+        return;
+    }
+    if (!requireProfiledDrive(settings, "followPlannedPursuit")) {
+        return;
+    }
+
+    if (settings.leftMotors != nullptr && settings.rightMotors != nullptr) {
+        resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors, to_inches(settings.wheelDiameter),
+                                 settings.driveGearRatio);
+    }
+
+    const double lookaheadIn = std::max(to_inches(lookahead), 1.0);
+    const double direction = reversed ? -1.0 : 1.0;
+    const double halfTrack = to_inches(settings.trackWidth) / 2.0;
+    const double maxAccel = std::max(settings.profileMaxAccelIps2, 1.0);
+    resetMotionProgress();
+    sampleMotionProgress(settings.poseGetter());
+
+    int closestSampleIndex = 0;
+    double command = 0.0;
+    const std::uint32_t startMs = pros::millis();
+    std::uint32_t prevTick = startMs;
+    double lastTimeSec = 0.0;
+
+    while (!shouldExit(settings)) {
+        if (pros::millis() - startMs > static_cast<std::uint32_t>(to_milliseconds(timeout))) {
+            break;
+        }
+        const double timeSec = (pros::millis() - startMs) / 1000.0;
+        const double dt = std::max(timeSec - lastTimeSec, 0.001);
+        lastTimeSec = timeSec;
+
+        const Pose fieldPose = settings.poseGetter();
+        sampleMotionProgress(fieldPose);
+        const double x = to_inches(fieldPose.x);
+        const double y = to_inches(fieldPose.y);
+        const double travelHeading = to_degrees(fieldPose.theta) + (reversed ? 180.0 : 0.0);
+
+        closestSampleIndex = closestPathSample(path, x, y, closestSampleIndex);
+        const std::size_t closest = static_cast<std::size_t>(closestSampleIndex);
+        const PathSample& end = path.samples.back();
+        const double endError = std::hypot(end.xIn - x, end.yIn - y);
+        const double pastEnd = (x - end.xIn) * std::sin(end.headingDeg * M_PI / 180.0) +
+                               (y - end.yIn) * std::cos(end.headingDeg * M_PI / 180.0);
+        if (closest + 3 >= count && (endError < 1.0 || pastEnd > 0.0)) {
+            break;
+        }
+
+        double targetX = 0.0;
+        double targetY = 0.0;
+        if (!lookaheadPathPoint(path, x, y, lookaheadIn, closestSampleIndex, targetX, targetY)) {
+            const int ahead = closestSampleIndex + static_cast<int>(lookaheadIn) < static_cast<int>(count) - 1
+                                  ? closestSampleIndex + static_cast<int>(lookaheadIn)
+                                  : static_cast<int>(count) - 1;
+            const PathSample& aheadSample = path.samples[static_cast<std::size_t>(ahead)];
+            targetX = aheadSample.xIn;
+            targetY = aheadSample.yIn;
+        }
+
+        const double curvature = curvatureToPoint(x, y, travelHeading, targetX, targetY);
+        const PathSample& closestSample = path.samples[closest];
+        const double headingError = std::remainder(closestSample.headingDeg - travelHeading, 360.0);
+        double plannedSpeed = plan.speedsIps[closest] * pursuitHeadingSpeedScale(headingError);
+
+        double accel = 0.0;
+        if (plannedSpeed > command) {
+            command = std::min(plannedSpeed, command + maxAccel * dt);
+            accel = maxAccel;
+        } else {
+            command = plannedSpeed;
+        }
+        command = std::max(command, exitAtEnd ? 4.0 : 0.0);
+
+        const double outside = curvature * halfTrack * (reversed ? -1.0 : 1.0);
+        const double v = direction * command;
+        driveWheelSpeedsDrivetrain(settings, v * (1.0 + outside), v * (1.0 - outside), direction * accel * (1.0 + outside),
+                                   direction * accel * (1.0 - outside));
+        pros::Task::delay_until(&prevTick, 10);
+    }
+
+    if (exitAtEnd) {
+        stopMotionDrivetrain(settings);
+    }
+}
+
+void followPath(const asset& pathAsset, Time timeout, bool reversed, PathFollowParams params, MotionSettings settings) {
+    if (!requireProfiledDrive(settings, "followPath")) {
+        return;
+    }
+
+    ParsedPath parsed = parsePathAsset(pathAsset);
+    if (parsed.knots.size() < 2 || settings.poseGetter == nullptr) {
+        return;
+    }
+
+    setPathColumn3Unit(parsed, PathColumn3Unit::FractionCap);
+    const std::vector<PathWaypoint> waypoints = waypointsFromParsed(parsed);
+    const PlannedPath planned = params.geometry == PathGeometry::CatmullRom ? plannedPathFromWaypoints(waypoints)
+                                                                            : plannedPathFromPolylineResampled(waypoints);
+    if (planned.samples.size() < 2) {
+        return;
+    }
+
+    const double maxSpeed = profileMaxSpeedIps(settings, params.maxSpeedIps);
+    const double maxAccel = std::max(settings.profileMaxAccelIps2, 1.0);
+    const double maxLateral = params.maxLateralAccelIps2 > 0.0 ? params.maxLateralAccelIps2 : 120.0;
+    const bool ramsete = params.tracker == PathTracker::Ramsete;
+    const double endSpeed = params.exitAtEnd ? 0.0 : maxSpeed * 0.5;
+    const PathPlan plan = planPath(planned, maxSpeed, maxAccel, maxLateral, 0.0, endSpeed, ramsete);
+
+    if (ramsete) {
+        followPlannedRamsete(planned, plan, timeout, reversed, params.exitAtEnd, settings);
+        return;
+    }
+    followPlannedPursuit(planned, plan, params.lookahead, timeout, reversed, params.exitAtEnd, settings);
+}
+
 void followPlannedRamsete(const PlannedPath& path, const PathPlan& plan, Time timeout, bool reversed, bool exitAtEnd,
                           MotionSettings settings) {
     const std::size_t count = path.samples.size();
