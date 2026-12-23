@@ -12,11 +12,13 @@ namespace autumn {
 class TankDrivetrain : public IDrivetrain {
 public:
     TankDrivetrain(pros::MotorGroup& left, pros::MotorGroup& right, double trackWidthInches,
-                   double maxVoltageMv = 12000.0);
+                   double wheelDiameterInches = 4.0, double gearRatio = 1.0, double maxVoltageMv = 12000.0);
 
     void setMaxVoltage(double maxVoltageMv);
 
     void setVelocityGains(PID leftPid, PID rightPid, Feedforward feedforward);
+
+    bool velocityLoopConfigured() const { return velocityLoopConfigured_; }
 
     void setBrakeMode(pros::motor_brake_mode_e_t mode) override;
     void stop() override;
@@ -29,10 +31,13 @@ private:
     pros::MotorGroup& left_;
     pros::MotorGroup& right_;
     DifferentialDriveKinematics kinematics_;
+    double wheelDiameterIn_;
+    double gearRatio_;
     double maxVoltageMv_;
     PID leftVelocityPid_;
     PID rightVelocityPid_;
     Feedforward feedforward_{};
+    bool velocityLoopConfigured_ = false;
 };
 
 } // namespace autumn

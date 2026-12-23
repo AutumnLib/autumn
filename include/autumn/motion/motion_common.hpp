@@ -18,6 +18,11 @@ struct MotionSettings {
     pros::MotorGroup* leftMotors = nullptr;
     pros::MotorGroup* rightMotors = nullptr;
     Length trackWidth = 10.5_in;
+    Length wheelDiameter = 4_in;
+    // Wheel revolutions per motor revolution (matches DiffDriveSim / PROS encoder semantics).
+    double driveGearRatio = 1.0;
+    // Set by Chassis::setProfiledDrive after programming TankDrivetrain velocity gains.
+    bool profiledVelocityDriveReady = false;
     PID* lateralPid = nullptr;
     PID* angularPid = nullptr;
     PID* leftVelocityPid = nullptr;

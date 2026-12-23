@@ -2,6 +2,8 @@
 
 #include "sim/field_raycast.hpp"
 
+#include "autumn/control/velocity_drive.hpp"
+
 #include "pros/imu.hpp"
 #include "pros/distance.hpp"
 #include "pros/motor_group.hpp"
@@ -152,9 +154,11 @@ private:
     void publishSensors() {
         if (left_ != nullptr) {
             left_->setPositionDegrees(inchesToMotorDegrees(leftTravel_, wheelDiameterIn, gearRatio));
+            left_->setActualVelocityRpm(motorRpmFromWheelSpeedIps(vLeft_, wheelDiameterIn, gearRatio));
         }
         if (right_ != nullptr) {
             right_->setPositionDegrees(inchesToMotorDegrees(rightTravel_, wheelDiameterIn, gearRatio));
+            right_->setActualVelocityRpm(motorRpmFromWheelSpeedIps(vRight_, wheelDiameterIn, gearRatio));
         }
         if (imu_ != nullptr) {
             imu_->setRotationDegrees(headingDegrees());

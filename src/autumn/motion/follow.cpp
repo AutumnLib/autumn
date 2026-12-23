@@ -220,7 +220,8 @@ void followPlannedRamsete(const PlannedPath& path, Time timeout, bool reversed, 
 
     const double direction = reversed ? -1.0 : 1.0;
     const double speed = profileMaxSpeedIps(settings, 0.0);
-    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors);
+    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors, to_inches(settings.wheelDiameter),
+                             settings.driveGearRatio);
     const double currentSpeed = 0.0;
     const std::vector<double> speeds =
         planPathSpeeds(path, speed, settings.profileMaxAccelIps2, 120.0, currentSpeed, exitAtEnd ? 0.0 : speed * 0.5, true);
