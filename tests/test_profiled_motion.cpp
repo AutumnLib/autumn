@@ -2,10 +2,15 @@
 #include "doctest.h"
 
 #include "autumn/chassis/chassis.hpp"
+#include "autumn/chassis/tank_drivetrain.hpp"
 #include "autumn/control/velocity_drive.hpp"
 #include "autumn/localization/odometry.hpp"
+#include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/move_to_point.hpp"
+#include "autumn/motion/move_to_pose.hpp"
 #include "autumn/motion/path.hpp"
+
+#include "pros/screen.hpp"
 
 #include "pros/motor_group.hpp"
 
@@ -89,4 +94,92 @@ TEST_CASE("moveToPoint uses profiled wheel control when feedforward is wired") {
     moveToPoint(Pose(0.0, 24.0, 0.0), 200_ms, {}, settings);
     pros::testing::setDelayHook(nullptr);
     CHECK(commanded);
+}
+
+TEST_CASE("moveToPoseProfiled fails loud when the velocity loop is not ready") {
+    pros::testing::resetClock();
+    pros::screen::clearLastText();
+    setMotionCancelled(false);
+    pros::MotorGroup left{1};
+    pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
+    MotionSettings settings;
+    settings.poseGetter = [] { return Pose(0.0, 0.0, 0.0); };
+    settings.leftMotors = &left;
+    settings.rightMotors = &right;
+    settings.drivetrain = &tank;
+    moveToPoseProfiled(Pose(0.0, 24.0, 0.0), 200_ms, {}, settings);
+    CHECK(pros::screen::lastText() == "E005");
+}
+
+TEST_CASE("moveToPose stays boomerang when profiled drive is wired") {
+    pros::testing::resetClock();
+    pros::testing::setDelayHook(nullptr);
+    setMotionCancelled(false);
+
+    pros::MotorGroup left{1};
+    pros::MotorGroup right{2};
+    pros::Imu imu{3};
+    pros::Rotation vertical{4};
+    autumn::test::DiffDriveSim sim;
+    TrackingWheel verticalWheel{&vertical, 2.75_in, 0_in};
+    sim.tauSec = 0.03;
+    sim.bindDrive(&left, &right);
+    sim.bindImu(&imu);
+    sim.bindVertical(&vertical, 2.75, 0.0);
+    sim.setPose(0.0, 0.0, 0.0);
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &verticalWheel;
+    config.trackWidth = 10.5_in;
+    Odometry odometry(config);
+    odometry.update();
+    Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03},
+                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensorSet{}, odometry);
+    chassis.setProfiledDrive(Feedforward(180.0, 20.0, 400.0), PID(8.0, 0.0, 0.0, 0.0, false),
+                             PID(8.0, 0.0, 0.0, 0.0, false));
+
+    pros::testing::setDelayHook([&](std::uint32_t milliseconds) {
+        sim.step(milliseconds);
+        odometry.update();
+    });
+    chassis.moveToPose(Pose(0.0, 18.0, 0.0), 3000_ms, {}, false);
+    pros::testing::setDelayHook(nullptr);
+    CHECK(sim.y() > 14.0);
+}
+
+TEST_CASE("moveToPoseProfiled reaches a pose through the velocity loop") {
+    pros::testing::resetClock();
+    pros::testing::setDelayHook(nullptr);
+    setMotionCancelled(false);
+
+    pros::MotorGroup left{1};
+    pros::MotorGroup right{2};
+    pros::Imu imu{3};
+    pros::Rotation vertical{4};
+    autumn::test::DiffDriveSim sim;
+    TrackingWheel verticalWheel{&vertical, 2.75_in, 0_in};
+    sim.tauSec = 0.03;
+    sim.bindDrive(&left, &right);
+    sim.bindImu(&imu);
+    sim.bindVertical(&vertical, 2.75, 0.0);
+    sim.setPose(0.0, 0.0, 0.0);
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &verticalWheel;
+    config.trackWidth = 10.5_in;
+    Odometry odometry(config);
+    odometry.update();
+    Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03},
+                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensorSet{}, odometry);
+    chassis.setProfiledDrive(Feedforward(180.0, 20.0, 400.0), PID(8.0, 0.0, 0.0, 0.0, false),
+                             PID(8.0, 0.0, 0.0, 0.0, false));
+
+    pros::testing::setDelayHook([&](std::uint32_t milliseconds) {
+        sim.step(milliseconds);
+        odometry.update();
+    });
+    chassis.moveToPoseProfiled(Pose(12.0, 18.0, 45.0), 5000_ms, {}, false);
+    pros::testing::setDelayHook(nullptr);
+    CHECK(std::hypot(sim.x() - 12.0, sim.y() - 18.0) < 6.0);
 }

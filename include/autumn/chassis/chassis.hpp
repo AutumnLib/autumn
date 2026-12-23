@@ -9,6 +9,7 @@
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_handler.hpp"
+#include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/move_to_point.hpp"
 #include "autumn/motion/move_to_pose.hpp"
 #include "autumn/motion/turn_to.hpp"
@@ -128,6 +129,8 @@ public:
     // Refresh Motion-owned settings from this facade (motors, PIDs, settle windows).
     void refreshMotionSettings() { seedMotionSettings(); }
 
+    // Feedforward order is kV, kA, kS. RW-Template uses kS, kV, kA; copying RW
+    // numbers in RW order swaps the gains.
     void setProfiledDrive(Feedforward feedforward, PID leftVelocityPid, PID rightVelocityPid) {
         driveFeedforward_ = feedforward;
         leftVelocityPid_ = leftVelocityPid;
@@ -230,6 +233,17 @@ public:
         }
         auto run = [=, this] { autumn::moveToPose(target, timeout, params, settings()); };
         runOrDispatch(run, async);
+    }
+
+    // Profiled pose motion. Requires setProfiledDrive. Does not replace moveToPose.
+    void moveToPoseProfiled(Pose target, Time timeout, MoveToPoseParams params = {}, bool async = true) {
+        auto run = [=, this] { autumn::moveToPoseProfiled(target, timeout, params, settings()); };
+        runOrDispatch(run, async);
+    }
+
+    void moveToPoseProfiled(double xInches, double yInches, double headingDegrees, std::uint32_t timeoutMs,
+                            MoveToPoseParams params = {}, bool async = true) {
+        moveToPoseProfiled(Pose(xInches, yInches, headingDegrees), milliseconds(timeoutMs), params, async);
     }
 
     void turnToHeading(Angle target, Time timeout, TurnToParams params = {}, bool async = true) {
