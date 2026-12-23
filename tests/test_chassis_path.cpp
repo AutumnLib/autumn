@@ -110,6 +110,45 @@ TEST_CASE("pursuit heading-error scale slows when the nose is off the path") {
     CHECK(pursuitHeadingSpeedScale(180.0) == doctest::Approx(0.15));
 }
 
+TEST_CASE("default follow applies the pursuit heading-error speed scale") {
+    auto firstVoltage = [](double headingDeg) {
+        pros::testing::resetClock();
+        setMotionCancelled(false);
+        pros::MotorGroup left{1};
+        pros::MotorGroup right{2};
+        TankDrivetrain tank{left, right, 10.5, 4.0};
+        DiffDriveSim sim;
+        sim.tauSec = 0.03;
+        sim.bindDrive(&left, &right);
+        sim.setPose(0.0, 0.0, headingDeg);
+        MotionSettings settings;
+        settings.poseGetter = [&] { return simPose(sim); };
+        settings.leftMotors = &left;
+        settings.rightMotors = &right;
+        settings.drivetrain = &tank;
+        settings.trackWidth = 10.5_in;
+        settings.maxVoltage = 12000.0;
+        settings.lateralSlew = 1.0e9;
+        settings.angularSlew = 1.0e9;
+        std::string body = "0, 0, 80\n0, 24, 80\nendData\n";
+        int peakForward = 0;
+        pros::testing::setDelayHook([&](std::uint32_t milliseconds) {
+            sim.step(milliseconds);
+            const int forward = std::abs(left.commandedVoltage() + right.commandedVoltage()) / 2;
+            peakForward = std::max(peakForward, forward);
+        });
+        follow(assetFrom(body), 8_in, 80_ms, false, {}, settings);
+        pros::testing::setDelayHook(nullptr);
+        return peakForward;
+    };
+
+    const int aligned = firstVoltage(0.0);
+    const int skewed = firstVoltage(70.0);
+    CHECK(aligned > 0);
+    CHECK(skewed > 0);
+    CHECK(skewed < aligned);
+}
+
 TEST_CASE("followPath fails loud when the velocity loop is not ready") {
     pros::testing::resetClock();
     pros::screen::clearLastText();
