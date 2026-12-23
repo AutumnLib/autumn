@@ -2,6 +2,7 @@
 
 #include "support.hpp"
 
+#include "autumn/chassis/tank_drivetrain.hpp"
 #include "autumn/control/pid.hpp"
 #include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_common.hpp"
@@ -27,6 +28,7 @@ namespace {
 struct ClosedLoop {
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tankDrive{left, right, 10.5, 4.0};
     DiffDriveSim sim;
     PID lateral;
     PID angular;
@@ -40,6 +42,7 @@ struct ClosedLoop {
         settings.poseGetter = [this] { return simPose(sim); };
         settings.leftMotors = &left;
         settings.rightMotors = &right;
+        settings.drivetrain = &tankDrive;
         settings.trackWidth = 10.5_in;
         settings.lateralPid = &lateral;
         settings.angularPid = &angular;
@@ -53,6 +56,12 @@ int peakVoltage(pros::MotorGroup& left, pros::MotorGroup& right) {
     return std::max(std::abs(left.commandedVoltage()), std::abs(right.commandedVoltage()));
 }
 
+void wireTankMotors(pros::MotorGroup& left, pros::MotorGroup& right, TankDrivetrain& tank, MotionSettings& settings) {
+    settings.leftMotors = &left;
+    settings.rightMotors = &right;
+    settings.drivetrain = &tank;
+}
+
 } // namespace
 
 TEST_CASE("motions command millivolts rather than the 127 joystick scale") {
@@ -61,6 +70,7 @@ TEST_CASE("motions command millivolts rather than the 127 joystick scale") {
     setMotionCancelled(false);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     PID lateral(10.0, 0.0, 0.0);
     PID angular(3.0, 0.0, 0.0);
     int peak = 0;
@@ -70,8 +80,7 @@ TEST_CASE("motions command millivolts rather than the 127 joystick scale") {
 
     MotionSettings settings;
     settings.poseGetter = [] { return Pose(0.0, 0.0, 0.0); };
-    settings.leftMotors = &left;
-    settings.rightMotors = &right;
+    wireTankMotors(left, right, tank, settings);
     settings.lateralPid = &lateral;
     settings.angularPid = &angular;
     settings.maxVoltage = 127.0;
@@ -138,6 +147,7 @@ TEST_CASE("inside 7.5 inches the angular output is off") {
     setMotionCancelled(false);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     PID lateral(400.0, 0.0, 0.0);
     PID angular(80.0, 0.0, 0.0);
     std::int32_t leftVoltage = 0;
@@ -149,8 +159,7 @@ TEST_CASE("inside 7.5 inches the angular output is off") {
 
     MotionSettings settings;
     settings.poseGetter = [] { return Pose(0.0, 0.0, 40.0); };
-    settings.leftMotors = &left;
-    settings.rightMotors = &right;
+    wireTankMotors(left, right, tank, settings);
     settings.lateralPid = &lateral;
     settings.angularPid = &angular;
     settings.maxVoltage = 12000.0;
@@ -168,6 +177,7 @@ TEST_CASE("minSpeed is a floor on the lateral output") {
     setMotionCancelled(false);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     PID lateral(0.0, 0.0, 0.0);
     PID angular(0.0, 0.0, 0.0);
     int peak = 0;
@@ -175,8 +185,7 @@ TEST_CASE("minSpeed is a floor on the lateral output") {
 
     MotionSettings settings;
     settings.poseGetter = [] { return Pose(0.0, 0.0, 0.0); };
-    settings.leftMotors = &left;
-    settings.rightMotors = &right;
+    wireTankMotors(left, right, tank, settings);
     settings.lateralPid = &lateral;
     settings.angularPid = &angular;
     settings.maxVoltage = 12000.0;
@@ -195,13 +204,13 @@ TEST_CASE("timing out is a normal exit and does not raise MotionTimeout") {
     setMotionCancelled(false);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     PID lateral(10.0, 0.0, 0.0);
     PID angular(3.0, 0.0, 0.0);
     pros::testing::setDelayHook([&](std::uint32_t) {});
     MotionSettings settings;
     settings.poseGetter = [] { return Pose(0.0, 0.0, 0.0); };
-    settings.leftMotors = &left;
-    settings.rightMotors = &right;
+    wireTankMotors(left, right, tank, settings);
     settings.lateralPid = &lateral;
     settings.angularPid = &angular;
     settings.lateralSlew = 1.0e9;
@@ -404,14 +413,14 @@ TEST_CASE("min lateral speed with chaining leaves voltage on after moveToPose") 
     setMotionCancelled(false);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     PID lateral(0.0, 0.0, 0.0);
     PID angular(0.0, 0.0, 0.0);
     std::int32_t leftVoltage = 0;
     pros::testing::setDelayHook([&](std::uint32_t) { leftVoltage = left.commandedVoltage(); });
     MotionSettings settings;
     settings.poseGetter = [] { return Pose(0.0, 0.0, 0.0); };
-    settings.leftMotors = &left;
-    settings.rightMotors = &right;
+    wireTankMotors(left, right, tank, settings);
     settings.lateralPid = &lateral;
     settings.angularPid = &angular;
     settings.maxVoltage = 12000.0;
@@ -429,14 +438,14 @@ TEST_CASE("stall exit ends a motion when the robot stops making progress") {
     setMotionCancelled(false);
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     PID lateral(10.0, 0.0, 0.0);
     PID angular(0.0, 0.0, 0.0);
     int ticks = 0;
     pros::testing::setDelayHook([&](std::uint32_t) { ++ticks; });
     MotionSettings settings;
     settings.poseGetter = [] { return Pose(0.0, 0.0, 0.0); };
-    settings.leftMotors = &left;
-    settings.rightMotors = &right;
+    wireTankMotors(left, right, tank, settings);
     settings.lateralPid = &lateral;
     settings.angularPid = &angular;
     settings.stallExitTime = 80_ms;

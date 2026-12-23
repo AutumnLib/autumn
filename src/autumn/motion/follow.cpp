@@ -1,6 +1,7 @@
 #include "autumn/motion/follow.hpp"
 #include "autumn/control/velocity_drive.hpp"
 #include "autumn/motion/motion_common.hpp"
+#include "autumn/motion/motion_drive_sink.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/path.hpp"
@@ -29,8 +30,8 @@ ParsedPath parsePathAsset(const asset& pathAsset) {
 
 void followPursuit(const PlannedPath& path, const std::vector<double>& commands, Length lookahead, Time timeout,
                    bool reversed, FollowParams params, MotionSettings settings) {
-    if (path.samples.size() < 2 || commands.size() != path.samples.size() || settings.leftMotors == nullptr ||
-        settings.rightMotors == nullptr || settings.poseGetter == nullptr) {
+    if (path.samples.size() < 2 || commands.size() != path.samples.size() || settings.drivetrain == nullptr ||
+        settings.poseGetter == nullptr) {
         return;
     }
 
@@ -123,23 +124,22 @@ void followPursuit(const PlannedPath& path, const std::vector<double>& commands,
         }
         if (reversed) {
             // Swap sides, then negate both: left output = -right, right = -left.
-            driveScaled(*settings.leftMotors, *settings.rightMotors, -(left + right) / 2.0, (left - right) / 2.0,
-                        settings.maxVoltage);
+            driveScaledDrivetrain(*settings.drivetrain, -(left + right) / 2.0, (left - right) / 2.0,
+                                  settings.maxVoltage);
         } else {
-            driveScaled(*settings.leftMotors, *settings.rightMotors, (left + right) / 2.0, (left - right) / 2.0,
-                        settings.maxVoltage);
+            driveScaledDrivetrain(*settings.drivetrain, (left + right) / 2.0, (left - right) / 2.0,
+                                  settings.maxVoltage);
         }
         pros::Task::delay_until(&prevTick, 10);
     }
 
-    tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+    stopMotionDrivetrain(settings);
 }
 
 void follow(const asset& pathAsset, Length lookahead, Time timeout, bool reversed, FollowParams params,
             MotionSettings settings) {
     ParsedPath parsed = parsePathAsset(pathAsset);
-    if (parsed.knots.size() < 2 || settings.leftMotors == nullptr || settings.rightMotors == nullptr ||
-        settings.poseGetter == nullptr) {
+    if (parsed.knots.size() < 2 || settings.drivetrain == nullptr || settings.poseGetter == nullptr) {
         return;
     }
 
@@ -154,7 +154,10 @@ void followPlannedRamsete(const PlannedPath& path, const PathPlan& plan, Time ti
                           MotionSettings settings) {
     const std::size_t count = path.samples.size();
     if (count < 2 || plan.speedsIps.size() != count || plan.timesSec.size() != count ||
-        settings.poseGetter == nullptr || !profiledDriveReady(settings)) {
+        settings.poseGetter == nullptr) {
+        return;
+    }
+    if (!requireProfiledDrive(settings, "followPlannedRamsete")) {
         return;
     }
 
@@ -217,12 +220,12 @@ void followPlannedRamsete(const PlannedPath& path, const PathPlan& plan, Time ti
         ramsete(x, y, heading, refX, refY, refHeading + (reversed ? 180.0 : 0.0), direction * refSpeed,
                 refSpeed * refCurvature, speedCmd, turnRate);
         const double turnSpeed = turnRate * halfTrack;
-        driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, speedCmd + turnSpeed, speedCmd - turnSpeed,
-                         direction * refAccel, direction * refAccel, settings);
+        driveWheelSpeedsDrivetrain(settings, speedCmd + turnSpeed, speedCmd - turnSpeed, direction * refAccel,
+                                   direction * refAccel);
         pros::Task::delay_until(&prevTick, 10);
     }
 
-    tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, 0.0);
+    stopMotionDrivetrain(settings);
 }
 
 } // namespace autumn

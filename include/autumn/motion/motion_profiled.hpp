@@ -8,6 +8,9 @@ namespace autumn {
 
 bool profiledDriveReady(const MotionSettings& settings);
 
+/** Logs via reportError and returns false when profiled / velocity output is unavailable. */
+bool requireProfiledDrive(const MotionSettings& settings, const char* motionName);
+
 double profileMaxSpeedIps(const MotionSettings& settings, double requestedIps);
 
 void moveToPointProfiled(Pose target, Time timeout, MoveToPointParams params, MotionSettings settings);

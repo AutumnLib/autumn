@@ -65,21 +65,30 @@ void TankDrivetrain::setVoltage(const ChassisVoltageCommand& command) {
 void TankDrivetrain::setVelocity(const ChassisVelocityCommand& command) {
     (void)command.vyIps;
     const WheelSpeeds wheelTargets = kinematics_.toWheelSpeeds(ChassisSpeeds{
-      command.vxIps,
-      0.0,
-      command.omegaRadps,
-  });
+        command.vxIps,
+        0.0,
+        command.omegaRadps,
+    });
+
+    const double halfTrack = kinematics_.trackWidthInches() / 2.0;
+    const double leftAccel = command.axIps2 - command.alphaRadps2 * halfTrack;
+    const double rightAccel = command.axIps2 + command.alphaRadps2 * halfTrack;
 
     const double leftMeasured = readWheelSpeedIps(left_, wheelDiameterIn_, gearRatio_);
     const double rightMeasured = readWheelSpeedIps(right_, wheelDiameterIn_, gearRatio_);
     const double limit = std::max(maxVoltageMv_, 1e-6);
 
+    if (!velocityLoopConfigured_) {
+        applyWheelMillivolts(0.0, 0.0);
+        return;
+    }
+
     const double leftMv = std::clamp(
-        feedforward_.calculate(wheelTargets.left, 0.0) +
+        feedforward_.calculate(wheelTargets.left, leftAccel) +
             leftVelocityPid_.update(wheelTargets.left - leftMeasured),
         -limit, limit);
     const double rightMv = std::clamp(
-        feedforward_.calculate(wheelTargets.right, 0.0) +
+        feedforward_.calculate(wheelTargets.right, rightAccel) +
             rightVelocityPid_.update(wheelTargets.right - rightMeasured),
         -limit, limit);
 
