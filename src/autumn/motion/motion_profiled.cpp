@@ -1,6 +1,8 @@
 #include "autumn/motion/motion_profiled.hpp"
 
 #include "autumn/control/velocity_drive.hpp"
+#include "autumn/logging/error_codes.hpp"
+#include "autumn/motion/motion_drive_sink.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/path.hpp"
 
@@ -8,12 +10,29 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace autumn {
 
 bool profiledDriveReady(const MotionSettings& settings) {
-    return settings.profiledVelocityDriveReady && settings.driveFeedforward != nullptr &&
-           settings.leftVelocityPid != nullptr && settings.rightVelocityPid != nullptr;
+    return settings.drivetrain != nullptr && settings.profiledVelocityDriveReady &&
+           settings.driveFeedforward != nullptr && settings.leftVelocityPid != nullptr &&
+           settings.rightVelocityPid != nullptr;
+}
+
+bool requireProfiledDrive(const MotionSettings& settings, const char* motionName) {
+    if (settings.drivetrain == nullptr) {
+        reportError(ErrorCode::UnsupportedConfig,
+                    std::string(motionName) + ": MotionSettings has no IDrivetrain; cannot run profiled output");
+        return false;
+    }
+    if (!settings.profiledVelocityDriveReady || settings.driveFeedforward == nullptr ||
+        settings.leftVelocityPid == nullptr || settings.rightVelocityPid == nullptr) {
+        reportError(ErrorCode::UnsupportedConfig,
+                    std::string(motionName) + ": velocity loop not ready; call Chassis::setProfiledDrive first");
+        return false;
+    }
+    return true;
 }
 
 double profileMaxSpeedIps(const MotionSettings& settings, double requestedIps) {
@@ -31,7 +50,7 @@ double profileMaxSpeedIps(const MotionSettings& settings, double requestedIps) {
 }
 
 void moveToPointProfiled(Pose target, Time timeout, MoveToPointParams params, MotionSettings settings) {
-    if (settings.poseGetter == nullptr || !profiledDriveReady(settings)) {
+    if (settings.poseGetter == nullptr || !requireProfiledDrive(settings, "moveToPointProfiled")) {
         return;
     }
 
@@ -79,16 +98,16 @@ void moveToPointProfiled(Pose target, Time timeout, MoveToPointParams params, Mo
         const double speedCommand = plannedSpeed + settings.profileLinearPositionGain * positionError;
         const double turnCommand = settings.profileHeadingHoldGain * headingError;
 
-        driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, speedCommand + turnCommand,
-                         speedCommand - turnCommand, plannedAccel, plannedAccel, settings);
+        driveWheelSpeedsDrivetrain(settings, speedCommand + turnCommand, speedCommand - turnCommand, plannedAccel,
+                                   plannedAccel);
         pros::Task::delay_until(&prevTick, 10);
     }
 
-    tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, 0.0);
+    stopMotionDrivetrain(settings);
 }
 
 void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSettings settings, SwingSide* lockedSide) {
-    if (settings.poseGetter == nullptr || !profiledDriveReady(settings)) {
+    if (settings.poseGetter == nullptr || !requireProfiledDrive(settings, "turnProfiled")) {
         return;
     }
 
@@ -136,13 +155,11 @@ void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSetting
         const double wheelAccel = plannedAccel * M_PI / 180.0 * halfTrack;
 
         if (lockedSide == nullptr) {
-            driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, wheelSpeed, -wheelSpeed, wheelAccel,
-                             -wheelAccel, settings);
+            driveWheelSpeedsDrivetrain(settings, wheelSpeed, -wheelSpeed, wheelAccel, -wheelAccel);
         } else if (*lockedSide == SwingSide::Left) {
-            driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, 0.0, -wheelSpeed, 0.0, -wheelAccel,
-                             settings);
+            driveWheelSpeedsDrivetrain(settings, 0.0, -wheelSpeed, 0.0, -wheelAccel);
         } else {
-            driveWheelSpeeds(*settings.leftMotors, *settings.rightMotors, wheelSpeed, 0.0, wheelAccel, 0.0, settings);
+            driveWheelSpeedsDrivetrain(settings, wheelSpeed, 0.0, wheelAccel, 0.0);
         }
 
         pros::Task::delay_until(&prevTick, 10);
@@ -151,7 +168,7 @@ void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSetting
     if (heldMotors != nullptr) {
         heldMotors->set_brake_mode(previousBrakeMode);
     }
-    tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, 0.0);
+    stopMotionDrivetrain(settings);
 }
 
 } // namespace autumn

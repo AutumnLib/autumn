@@ -1,4 +1,5 @@
 #include "autumn/control/exit_condition.hpp"
+#include "autumn/motion/motion_drive_sink.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/move_to_point.hpp"
@@ -18,7 +19,11 @@ bool shouldExit(const MotionSettings&) { return motionCancelled() || pros::Task:
 } // namespace
 
 void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSettings settings) {
-    if (settings.leftMotors == nullptr || settings.rightMotors == nullptr || settings.poseGetter == nullptr) {
+    if (settings.drivetrain == nullptr || settings.poseGetter == nullptr) {
+        return;
+    }
+    if (settings.driveFeedforward != nullptr && !profiledDriveReady(settings)) {
+        requireProfiledDrive(settings, "moveToPoint");
         return;
     }
     if (profiledDriveReady(settings)) {
@@ -64,7 +69,7 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
     double chainedLeft = 0.0;
     double chainedRight = 0.0;
     if (takeChainedMinVoltage(chainedLeft, chainedRight)) {
-        tankDrive(*settings.leftMotors, *settings.rightMotors, chainedLeft, chainedRight);
+        driveWheelMillivoltsDrivetrain(*settings.drivetrain, chainedLeft, chainedRight);
     }
 
     while (!shouldExit(settings)) {
@@ -138,7 +143,7 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
 
         prevLateral = lateralOut;
         prevAngular = angularOut;
-        driveScaled(*settings.leftMotors, *settings.rightMotors, lateralOut, angularOut, settings.maxVoltage);
+        driveScaledDrivetrain(*settings.drivetrain, lateralOut, angularOut, settings.maxVoltage);
         chainLeftMv = lateralOut + angularOut;
         chainRightMv = lateralOut - angularOut;
         pros::Task::delay_until(&prevTick, 10);
@@ -148,9 +153,9 @@ void moveToPoint(Pose target, Time timeout, MoveToPointParams params, MotionSett
         const double peak = std::max({std::abs(chainLeftMv), std::abs(chainRightMv), params.chainMinVoltageMv});
         const double scale = params.chainMinVoltageMv / peak;
         setChainedMinVoltage(chainLeftMv * scale, chainRightMv * scale);
-        tankDrive(*settings.leftMotors, *settings.rightMotors, chainLeftMv * scale, chainRightMv * scale);
+        driveWheelMillivoltsDrivetrain(*settings.drivetrain, chainLeftMv * scale, chainRightMv * scale);
     } else if (minLat <= 0.0 && params.chainMinVoltageMv <= 0.0) {
-        tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+        stopMotionDrivetrain(settings);
         clearChainedMinVoltage();
     }
 }

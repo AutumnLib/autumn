@@ -68,6 +68,7 @@ inline MotionFields makeDefaultMotionFields(const Drivetrain& drivetrain, Contro
     fields.resolver = nullptr;
     fields.settings.leftMotors = drivetrain.left;
     fields.settings.rightMotors = drivetrain.right;
+    fields.settings.drivetrain = fields.drivetrain.get();
     fields.settings.trackWidth = inches(drivetrain.trackWidthIn);
     fields.settings.maxVoltage = 12000.0;
     return fields;
@@ -271,6 +272,7 @@ public:
     MotionSettings settings() {
         MotionSettings out;
         out.poseGetter = [this] { return getPose(); };
+        out.drivetrain = &motion_.drivetrain();
         out.leftMotors = drivetrain_.left;
         out.rightMotors = drivetrain_.right;
         out.trackWidth = inches(drivetrain_.trackWidthIn);

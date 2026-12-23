@@ -1,4 +1,5 @@
 #include "autumn/control/exit_condition.hpp"
+#include "autumn/motion/motion_drive_sink.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/move_to_pose.hpp"
 
@@ -24,7 +25,7 @@ Pose carrotPoint(const Pose& target, double lead, double distanceIn) {
 } // namespace
 
 void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettings settings) {
-    if (settings.leftMotors == nullptr || settings.rightMotors == nullptr || settings.poseGetter == nullptr) {
+    if (settings.drivetrain == nullptr || settings.poseGetter == nullptr) {
         return;
     }
 
@@ -73,7 +74,7 @@ void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettin
     double chainedLeft = 0.0;
     double chainedRight = 0.0;
     if (takeChainedMinVoltage(chainedLeft, chainedRight)) {
-        tankDrive(*settings.leftMotors, *settings.rightMotors, chainedLeft, chainedRight);
+        driveWheelMillivoltsDrivetrain(*settings.drivetrain, chainedLeft, chainedRight);
     }
 
     while (!shouldExit(settings)) {
@@ -175,7 +176,7 @@ void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettin
         }
 
         prevLateral = lateralOut;
-        driveScaled(*settings.leftMotors, *settings.rightMotors, lateralOut, angularOut, settings.maxVoltage);
+        driveScaledDrivetrain(*settings.drivetrain, lateralOut, angularOut, settings.maxVoltage);
         chainLeftMv = lateralOut + angularOut;
         chainRightMv = lateralOut - angularOut;
         pros::Task::delay_until(&prevTick, 10);
@@ -189,9 +190,9 @@ void moveToPose(Pose target, Time timeout, MoveToPoseParams params, MotionSettin
         const double peak = std::max({std::abs(left), std::abs(right), params.chainMinVoltageMv});
         const double scale = params.chainMinVoltageMv / peak;
         setChainedMinVoltage(left * scale, right * scale);
-        tankDrive(*settings.leftMotors, *settings.rightMotors, left * scale, right * scale);
+        driveWheelMillivoltsDrivetrain(*settings.drivetrain, left * scale, right * scale);
     } else if (minLat <= 0.0 && params.chainMinVoltageMv <= 0.0) {
-        tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+        stopMotionDrivetrain(settings);
         clearChainedMinVoltage();
     }
 }

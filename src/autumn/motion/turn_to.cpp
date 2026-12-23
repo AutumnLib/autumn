@@ -1,4 +1,5 @@
 #include "autumn/control/exit_condition.hpp"
+#include "autumn/motion/motion_drive_sink.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/motion_profiled.hpp"
 #include "autumn/motion/turn_to.hpp"
@@ -16,7 +17,11 @@ namespace {
 bool shouldExit(const MotionSettings&) { return motionCancelled() || pros::Task::notify_take(true, 0) != 0; }
 
 void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings settings, SwingSide* locked) {
-    if (settings.leftMotors == nullptr || settings.rightMotors == nullptr || settings.poseGetter == nullptr) {
+    if (settings.drivetrain == nullptr || settings.poseGetter == nullptr) {
+        return;
+    }
+    if (settings.driveFeedforward != nullptr && !profiledDriveReady(settings) && locked == nullptr) {
+        requireProfiledDrive(settings, "turnToHeading");
         return;
     }
     if (profiledDriveReady(settings) && locked == nullptr) {
@@ -105,14 +110,14 @@ void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings set
         prevPower = power;
 
         if (locked == nullptr) {
-            driveScaled(*settings.leftMotors, *settings.rightMotors, 0.0, power, settings.maxVoltage);
+            driveScaledDrivetrain(*settings.drivetrain, 0.0, power, settings.maxVoltage);
         } else if (*locked == SwingSide::Left) {
             // SwingSide names the side held still, as in LemLib: hold the left and
             // drive the right. Driving both sides (as this used to) is a normal
             // point turn, not a swing.
-            tankDrive(*settings.leftMotors, *settings.rightMotors, 0.0, -power);
+            driveWheelMillivoltsDrivetrain(*settings.drivetrain, 0.0, -power);
         } else {
-            tankDrive(*settings.leftMotors, *settings.rightMotors, power, 0.0);
+            driveWheelMillivoltsDrivetrain(*settings.drivetrain, power, 0.0);
         }
 
         const std::uint32_t period = 10;
@@ -123,7 +128,7 @@ void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings set
         heldMotors->set_brake_mode(previousBrakeMode);
     }
     if (minOut <= 0.0) {
-        tankDrive(*settings.leftMotors, *settings.rightMotors, 0, 0);
+        stopMotionDrivetrain(settings);
     }
 }
 

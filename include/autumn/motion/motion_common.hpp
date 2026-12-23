@@ -12,9 +12,11 @@ namespace autumn {
 
 class PID;
 class Feedforward;
+class IDrivetrain;
 
 struct MotionSettings {
     std::function<Pose()> poseGetter;
+    IDrivetrain* drivetrain = nullptr;
     pros::MotorGroup* leftMotors = nullptr;
     pros::MotorGroup* rightMotors = nullptr;
     Length trackWidth = 10.5_in;

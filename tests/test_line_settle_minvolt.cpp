@@ -1,6 +1,7 @@
 #include "support.hpp"
 #include "doctest.h"
 
+#include "autumn/chassis/tank_drivetrain.hpp"
 #include "autumn/motion/motion_common.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/move_to_point.hpp"
@@ -23,9 +24,11 @@ TEST_CASE("chained min voltage hands off between motions") {
 
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
+    TankDrivetrain tank{left, right, 10.5, 4.0};
     MotionSettings settings;
     settings.leftMotors = &left;
     settings.rightMotors = &right;
+    settings.drivetrain = &tank;
     settings.maxVoltage = 12000.0;
     double yIn = 0.0;
     settings.poseGetter = [&] { return Pose(0.0, yIn, 0.0); };
