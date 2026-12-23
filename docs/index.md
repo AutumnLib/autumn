@@ -16,8 +16,9 @@ Autumn is a VEX V5 PROS autonomous library template.
 
 ## Architecture
 
-- **Core**: `Autumn`, `AutumnContext`, `AbstractConfig`, `AbstractAutonomous`, `AbstractDriver`
-- **Motion**: `motion_handler`, free-function motions, `Chassis` facade
+- **Core**: `templates/config.hpp`, `TemplateAuto`, `TemplateDriver`, `Chassis` + optional `MotionFields` / `localization::Resolver`
+- **Motion**: `motion_handler`, free-function motions, `Chassis` facade; algorithms read pose through `MotionSettings::poseGetter` (wired to `Motion::getPose()`)
+- **Motion map**: [`motion-ownership.md`](motion-ownership.md) — follow, `moveToPose`, driver, and localization threads
 - **Localization**: `Odometry` (pass by reference); optional `localization::Resolver` (raycast MCL + Joseph-form EKF + gated pose corrections). Configure `FieldMap`, four `pros::Distance` sensors, and `LocalizationConfig`. See `docs/localization.md`.
 - **Control**: dt-based PID (LemLib 0.5 per-tick gains convert at 10 ms as kI×100 and kD/100), feedforward, trapezoid and jerk-limited S-curve profiles. `LtvUnicycleController` is a documented stub, not used by `follow`. Composable `Controller<In,Out>` hooks remain. Motions command millivolts; `MotionSettings::commandScale` lets LemLib-style gains (tuned on the 0-127 command scale) drive the same fraction of full power.
 - **Drive curves**: `ExpoDriveCurve` is an intentional divergence from LemLib 0.5.6. It maps full stick to full scale (`curve(127) == 127`), where LemLib's curve stays near `minOutput` even at full deflection. Deadband and `minOutput` mean the same thing; the shape between them differs, so LemLib tuning notes do not transfer directly.
@@ -37,9 +38,11 @@ autumn::motion_handler::waitUntilDistance(12_in, settings.poseGetter);
 `follow` is pure pursuit. Boomerang is `moveToPose`. Discrete LTV tracking is deferred; see `LtvUnicycleController`.
 
 ```cpp
-chassis.moveToPose(24, 24, 90, 4000);
+chassis.moveToPose(autumn::Pose(24, 24, 90), 4000_ms);
 chassis.follow(path, 15, 6000, false);
 ```
+
+`Chassis::moveToPose` takes an `autumn::Pose` (inches + degrees on the team boundary). Driver mixing (`tank` / `arcade` / `curvature`) commands the injected `IDrivetrain` via body-frame voltage.
 
 ## Paths
 

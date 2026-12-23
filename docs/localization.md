@@ -13,8 +13,8 @@ Autumn ships a distance-sensor localization stack under `autumn/localization/`:
 1. Declare four `pros::Distance` sensors in `templates/config.hpp` (ports, body offsets in inches, mounting yaw in radians).
 2. Fill `autumn::localization::LocalizationConfig` (defaults mirror tuned values from the MIT reference stack).
 3. Construct `autumn::localization::Resolver`, call `configure(config, odom)`, then `start()` after `odom.start()`.
-4. Use `resolver.getResolvedPose()` for telemetry; motions still read `odom.getPose()` because the resolver patches odom in place.
-5. Call `autumn::motion_handler::setResolver(&resolver)` once at startup (or use `Motion::start()`, which wires this when a resolver is present). Async motions then suppress corrections automatically and run boundary reanchor when the motion task finishes. You can still call `setMotionCorrectionSuppressed` manually for blocking moves that do not use `motion_handler::move`.
+4. Use `resolver.getResolvedPose()` or `chassis.getPose()` for telemetry. Async motions read pose through `MotionSettings::poseGetter`, which `Chassis` wires to `Motion::getPose()` — resolver output while the resolver task is running, raw odometry otherwise. The resolver still patches `Odometry` in place when corrections apply.
+5. Prefer constructing `Resolver` inside `MotionFields` and calling `Chassis::start()` / `Motion::start()` so `motion_handler` receives the resolver pointer automatically. You can also call `autumn::motion_handler::setResolver(&resolver)` once at startup. Async motions suppress corrections during the motion task and may boundary-reanchor when the task finishes. You can still call `setMotionCorrectionSuppressed` manually for blocking moves that do not use `motion_handler::move`.
 
 ### Sensor offsets (`SensorConfig`)
 
