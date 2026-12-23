@@ -1,22 +1,22 @@
 # Autumn
 
-Autumn is a PROS C++ template for VEX V5 autonomous programming. It combines compile-time dependency wiring (Spring-style `Autumn` + `AutumnContext`), LemLib-inspired motion chaining (`MotionHandler` + free-function motions), and a control stack from odometry through Pure Pursuit and boomerang `moveToPose`. A discrete LTV unicycle tracker and MCL are deferred.
+Autumn is a PROS C++ template for VEX V5 autonomous programming. It combines a team `templates/config.hpp` registry, LemLib-inspired motion chaining (`motion_handler` + free-function motions), odometry, optional MCL+EKF localization, Pure Pursuit path following, and boomerang `moveToPose`. A discrete LTV unicycle tracker remains a documented stub (`LtvUnicycleController`), not used by `follow`.
 
 ## Features
 
-- **Robot shell**: `AbstractConfig`, `AbstractAutonomous`, `AbstractDriver`, `AutumnContext<Config>`
-- **MotionHandler**: async motion task with `move`, `cancel`, `waitUntilPoint`, `waitUntilDistance`
-- **Motions**: `moveToPoint`, boomerang `moveToPose`, `turnToHeading`, `turnToPoint`, `swingToHeading`, `swingToPoint`, `follow` (pure pursuit)
-- **Odometry**: tracking wheels + optional IMU heading fusion
+- **Project shell**: `TemplateConfig`, `TemplateAuto`, `TemplateDriver`, and `Chassis` constructed in `src/main.cpp`
+- **Motion handler**: async motion task with `move`, `cancel`, `waitUntilPoint`, `waitUntilDistance`
+- **Motions**: `moveToPoint`, boomerang `moveToPose` (`Pose` target), `turnToHeading`, `turnToPoint`, `swingToHeading`, `swingToPoint`, `follow` (pure pursuit)
+- **Odometry**: tracking wheels + optional IMU heading fusion; optional `localization::Resolver` (raycast MCL + Joseph-form EKF)
 - **Hardware HAL**: `Encoder` / `IMU` / `MotorGroup` facades with micro-disconnect resilience (last-good + reconnect rebase)
 - **Composable controllers**: `Controller<In,Out>` with `PidController` / `FeedforwardController` / `SlewController` / `SlewedController` + `ChainedController` / `AdditiveController`; motions honor `MotionSettings` controller hooks
-- **Chassis facade**: plain-inch overloads, arcade/curvature drive, motion wrappers
-- **Multi-task driver**: `AbstractDriver::registerTask()` runs driver functions on their own `pros::Task`
+- **Chassis facade**: `MotionFields` / drivetrain injection, `IDrivetrain` for driver output, arcade/curvature/tank, motion wrappers
+- **Multi-task driver**: `TemplateDriver::registerTask()` runs extra driver functions on their own `pros::Task`
 - **Logging**: LemLog-style topic logger (`TerminalSink`) + brain error codes (`E001`-`E004`) raised on disconnect / timeout / IMU cal
 - **Auton selector**: liblvgl owns the brain screen (`showLvglMenu()`); LLEMU (`showLlemuMenu()`) is fallback only — do not mix
-- **Config DI bag**: `config().put<T>/get<T>/has` for arbitrary motors/pistons/sensors
+- **Config bag**: `templates/config.hpp` for motors, sensors, and tuning; access via `templateConfig` in templates
 - **Paths**: Path.jerry.io-compatible `static/*.txt` + `ASSET()` macro
-- **Hardware**: single `templates/config.hpp` registry accessed via `config()`; `Odometry` is non-copyable (ref only)
+- **Hardware**: `Odometry` is non-copyable (pass by reference into `Chassis`)
 
 ## Quick start
 
@@ -72,16 +72,16 @@ chassis_.follow(example_txt, 15, 6000);
 
 | Area | LemLib | Autumn |
 |------|--------|--------|
-| Config | Globals or chassis ctor blob | `AutumnContext` + `AbstractConfig` |
-| Motions | v0.6 free functions + MotionHandler | Same pattern |
+| Config | Globals or chassis ctor blob | `templates/config.hpp` + `Chassis` construction |
+| Motions | v0.6 free functions + MotionHandler | Same pattern (`motion_handler` + free functions) |
 | Distribution | `liblemlib.a` | `libautumn.a` |
-| Hardware | User-owned | `templates/config.hpp` via `config()` |
-| Advanced | PP, boomerang | PP + boomerang `moveToPose`. LTV and MCL are deferred. Jerk-limited S-curve exists as a profile primitive. |
+| Hardware | User-owned | `templates/config.hpp` |
+| Advanced | PP, boomerang | PP + boomerang `moveToPose`; MCL+EKF resolver shipped; LTV stub only. Jerk-limited S-curve exists as a profile primitive. |
 | Drive curve | `ExpoDriveCurve` saturates near `minOutput` at full stick | Same parameters, but full stick maps to full scale (intentional divergence) |
 
 ## Documentation
 
-See [`docs/index.md`](docs/index.md). Remote depot manifest (`stable.json`/`beta.json`) is hosted on the `depot` branch, populated automatically on each release.
+See [`docs/index.md`](docs/index.md). Motion ownership and call chains: [`docs/motion-ownership.md`](docs/motion-ownership.md). Remote depot manifest (`stable.json`/`beta.json`) is hosted on the `depot` branch, populated automatically on each release.
 
 ## License
 
