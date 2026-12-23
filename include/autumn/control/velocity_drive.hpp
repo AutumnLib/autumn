@@ -10,10 +10,18 @@
 
 namespace autumn {
 
-void driveVelocity(pros::MotorGroup& left, pros::MotorGroup& right, const WheelSpeeds& targetIps,
-                   PID& leftVelocityPid, PID& rightVelocityPid, Feedforward& feedforward, double maxVoltage = 127.0);
+// PROS reports cartridge RPM; wheel linear speed uses wheel travel per motor revolution.
+double wheelSpeedIpsFromMotorRpm(double motorRpm, double wheelDiameterIn, double gearRatio = 1.0);
+double motorRpmFromWheelSpeedIps(double wheelSpeedIps, double wheelDiameterIn, double gearRatio = 1.0);
 
-void resetWheelSpeedEstimates(pros::MotorGroup& left, pros::MotorGroup& right);
+double readWheelSpeedIps(const pros::MotorGroup& motor, double wheelDiameterIn, double gearRatio = 1.0);
+
+void driveVelocity(pros::MotorGroup& left, pros::MotorGroup& right, const WheelSpeeds& targetIps,
+                   PID& leftVelocityPid, PID& rightVelocityPid, Feedforward& feedforward, double wheelDiameterIn,
+                   double gearRatio = 1.0, double maxVoltage = 127.0);
+
+void resetWheelSpeedEstimates(pros::MotorGroup& left, pros::MotorGroup& right, double wheelDiameterIn,
+                              double gearRatio = 1.0);
 
 void driveWheelSpeeds(pros::MotorGroup& left, pros::MotorGroup& right, double leftSpeedIps, double rightSpeedIps,
                       double leftAccelIps2, double rightAccelIps2, const MotionSettings& settings);

@@ -1,6 +1,7 @@
 #include "autumn/chassis/tank_drivetrain.hpp"
 
 #include "autumn/control/chassis_speeds.hpp"
+#include "autumn/control/velocity_drive.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -17,10 +18,12 @@ std::int32_t toMillivolts(double millivolts) {
 } // namespace
 
 TankDrivetrain::TankDrivetrain(pros::MotorGroup& left, pros::MotorGroup& right, double trackWidthInches,
-                                 double maxVoltageMv)
+                               double wheelDiameterInches, double gearRatio, double maxVoltageMv)
     : left_(left),
       right_(right),
       kinematics_(trackWidthInches),
+      wheelDiameterIn_(wheelDiameterInches),
+      gearRatio_(gearRatio),
       maxVoltageMv_(maxVoltageMv),
       leftVelocityPid_(0.0, 0.0, 0.0, 0.0, false),
       rightVelocityPid_(0.0, 0.0, 0.0, 0.0, false) {}
@@ -31,6 +34,7 @@ void TankDrivetrain::setVelocityGains(PID leftPid, PID rightPid, Feedforward fee
     leftVelocityPid_ = leftPid;
     rightVelocityPid_ = rightPid;
     feedforward_ = feedforward;
+    velocityLoopConfigured_ = true;
 }
 
 void TankDrivetrain::setBrakeMode(pros::motor_brake_mode_e_t mode) {
@@ -66,8 +70,8 @@ void TankDrivetrain::setVelocity(const ChassisVelocityCommand& command) {
       command.omegaRadps,
   });
 
-    const double leftMeasured = left_.get_actual_velocity();
-    const double rightMeasured = right_.get_actual_velocity();
+    const double leftMeasured = readWheelSpeedIps(left_, wheelDiameterIn_, gearRatio_);
+    const double rightMeasured = readWheelSpeedIps(right_, wheelDiameterIn_, gearRatio_);
     const double limit = std::max(maxVoltageMv_, 1e-6);
 
     const double leftMv = std::clamp(

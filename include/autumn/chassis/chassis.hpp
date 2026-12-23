@@ -59,7 +59,8 @@ inline ControllerSettings controllerSettingsFrom(const PID& pid, double slew = 0
 inline MotionFields makeDefaultMotionFields(const Drivetrain& drivetrain, ControllerSettings lateral,
                                             ControllerSettings angular) {
     MotionFields fields;
-    fields.drivetrain = std::make_unique<TankDrivetrain>(*drivetrain.left, *drivetrain.right, drivetrain.trackWidthIn);
+    fields.drivetrain = std::make_unique<TankDrivetrain>(*drivetrain.left, *drivetrain.right, drivetrain.trackWidthIn,
+                                                         drivetrain.wheelDiameterIn);
     fields.lateral =
         std::make_unique<PidController>(PID(lateral.kP, lateral.kI, lateral.kD, lateral.windupRange, true));
     fields.angular =
@@ -131,6 +132,9 @@ public:
         leftVelocityPid_ = leftVelocityPid;
         rightVelocityPid_ = rightVelocityPid;
         profiledDriveWired_ = true;
+        if (auto* tank = dynamic_cast<TankDrivetrain*>(&motion_.drivetrain())) {
+            tank->setVelocityGains(leftVelocityPid, rightVelocityPid, feedforward);
+        }
         refreshMotionSettings();
     }
 
@@ -270,6 +274,8 @@ public:
         out.leftMotors = drivetrain_.left;
         out.rightMotors = drivetrain_.right;
         out.trackWidth = inches(drivetrain_.trackWidthIn);
+        out.wheelDiameter = inches(drivetrain_.wheelDiameterIn);
+        out.driveGearRatio = 1.0;
         out.lateralPid = &lateralPid();
         out.angularPid = &angularPid();
         out.lateralController = dynamic_cast<ScalarController*>(&motion_.lateral());
@@ -299,6 +305,8 @@ public:
             out.driveFeedforward = &driveFeedforward_;
             out.leftVelocityPid = &leftVelocityPid_;
             out.rightVelocityPid = &rightVelocityPid_;
+            const auto* tank = dynamic_cast<const TankDrivetrain*>(&motion_.drivetrain());
+            out.profiledVelocityDriveReady = tank != nullptr && tank->velocityLoopConfigured();
         }
         return out;
     }

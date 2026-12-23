@@ -12,8 +12,8 @@
 namespace autumn {
 
 bool profiledDriveReady(const MotionSettings& settings) {
-    return settings.driveFeedforward != nullptr && settings.leftVelocityPid != nullptr &&
-           settings.rightVelocityPid != nullptr && settings.leftMotors != nullptr && settings.rightMotors != nullptr;
+    return settings.profiledVelocityDriveReady && settings.driveFeedforward != nullptr &&
+           settings.leftVelocityPid != nullptr && settings.rightVelocityPid != nullptr;
 }
 
 double profileMaxSpeedIps(const MotionSettings& settings, double requestedIps) {
@@ -49,7 +49,8 @@ void moveToPointProfiled(Pose target, Time timeout, MoveToPointParams params, Mo
     const MotionProfile profile =
         makeMotionProfile(direction * totalDistance, maxSpeed, settings.profileMaxAccelIps2, 0.0, 0.0);
 
-    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors);
+    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors, to_inches(settings.wheelDiameter),
+                             settings.driveGearRatio);
     const std::uint32_t startMs = pros::millis();
     std::uint32_t prevTick = startMs;
 
@@ -107,7 +108,8 @@ void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSetting
     const MotionProfile profile = makeMotionProfile(deltaDeg, maxRate, settings.profileTurnAccelDegPerSec2, 0.0, 0.0);
     const double halfTrack = to_inches(settings.trackWidth) / 2.0;
 
-    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors);
+    resetWheelSpeedEstimates(*settings.leftMotors, *settings.rightMotors, to_inches(settings.wheelDiameter),
+                             settings.driveGearRatio);
     const std::uint32_t startMs = pros::millis();
     std::uint32_t prevTick = startMs;
 

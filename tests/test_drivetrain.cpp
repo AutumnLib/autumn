@@ -29,7 +29,7 @@ TEST_CASE("TankDrivetrain setVoltage matches driveScaled at full scale") {
 
     driveScaled(leftA, rightA, lateral, angular, limit);
 
-    TankDrivetrain tank(leftB, rightB, 10.5, limit);
+    TankDrivetrain tank(leftB, rightB, 10.5, 4.0, 1.0, limit);
     tank.setVoltage(ChassisVoltageCommand{lateral, 0.0, angular});
 
     CHECK(leftB.commandedVoltage() == leftA.commandedVoltage());
@@ -53,8 +53,11 @@ TEST_CASE("TankDrivetrain ignores strafe in setVoltage") {
 TEST_CASE("TankDrivetrain setVelocity drives wheels toward the target") {
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
-    TankDrivetrain tank(left, right, 10.5);
+    TankDrivetrain tank(left, right, 10.5, 4.0);
     tank.setVelocityGains(PID(0.05, 0.0, 0.0, 0.0, true), PID(0.05, 0.0, 0.0, 0.0, true), Feedforward());
+
+    left.setActualVelocityRpm(0.0);
+    right.setActualVelocityRpm(0.0);
 
     tank.setVelocity(ChassisVelocityCommand{24.0, 0.0, 0.0});
     CHECK(std::abs(left.commandedVoltage()) > 0);

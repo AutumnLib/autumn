@@ -20,6 +20,17 @@ TEST_CASE("makeMotionProfile matches RW 48 in trapezoid timing") {
     CHECK(profile.totalTimeSec == doctest::Approx(1.3));
 }
 
+TEST_CASE("wheelSpeedIpsFromMotorRpm interprets get_actual_velocity as motor RPM") {
+    pros::MotorGroup motor{1};
+    constexpr double kDiameterIn = 4.0;
+    constexpr double kGearRatio = 1.0;
+    constexpr double kMotorRpm = 120.0;
+    motor.setActualVelocityRpm(kMotorRpm);
+    const double expected = (kMotorRpm / 60.0) * kGearRatio * M_PI * kDiameterIn;
+    CHECK(wheelSpeedIpsFromMotorRpm(kMotorRpm, kDiameterIn, kGearRatio) == doctest::Approx(expected));
+    CHECK(readWheelSpeedIps(motor, kDiameterIn, kGearRatio) == doctest::Approx(expected));
+}
+
 TEST_CASE("driveWheelSpeeds applies feedforward and velocity PID in millivolts") {
     pros::MotorGroup left{1};
     pros::MotorGroup right{2};
@@ -35,7 +46,10 @@ TEST_CASE("driveWheelSpeeds applies feedforward and velocity PID in millivolts")
     settings.leftVelocityPid = &leftVel;
     settings.rightVelocityPid = &rightVel;
     settings.maxVoltage = 12000.0;
-    resetWheelSpeedEstimates(left, right);
+    settings.wheelDiameter = 4_in;
+    settings.driveGearRatio = 1.0;
+    settings.profiledVelocityDriveReady = true;
+    resetWheelSpeedEstimates(left, right, 4.0, 1.0);
     driveWheelSpeeds(left, right, 4.0, 4.0, 0.0, 0.0, settings);
     CHECK(left.commandedVoltage() > 0);
     CHECK(right.commandedVoltage() > 0);
