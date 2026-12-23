@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <vector>
 
 namespace autumn {
@@ -170,6 +172,82 @@ PlannedPath plannedPathFromWaypoints(const std::vector<PathWaypoint>& waypoints)
         }
     }
     return resampleDense(dense);
+}
+
+PlannedPath plannedPathFromJerryIO(const char* text) {
+    std::vector<PathWaypoint> points;
+    double decelRate = 0.0;
+    double topSpeed = 127.0;
+    int settingsRead = 0;
+    bool afterEnd = false;
+    const char* line = text;
+    while (line && *line) {
+        const char* next = std::strchr(line, '\n');
+        const std::size_t length = next ? static_cast<std::size_t>(next - line) : std::strlen(line);
+        char buffer[96];
+        const std::size_t copy = length < sizeof(buffer) - 1 ? length : sizeof(buffer) - 1;
+        std::memcpy(buffer, line, copy);
+        buffer[copy] = '\0';
+        if (copy > 0 && buffer[copy - 1] == '\r') {
+            buffer[copy - 1] = '\0';
+        }
+        const char* start = buffer + std::strspn(buffer, " \t");
+        double x = 0.0;
+        double y = 0.0;
+        double speed = 127.0;
+        if (std::strncmp(start, "endData", 7) == 0) {
+            afterEnd = true;
+        } else if (afterEnd) {
+            if (settingsRead >= 2 ||
+                std::sscanf(start, "%lf", settingsRead == 0 ? &decelRate : &topSpeed) != 1) {
+                break;
+            }
+            settingsRead++;
+        } else if (std::sscanf(start, "%lf , %lf , %lf", &x, &y, &speed) >= 2) {
+            points.push_back(PathWaypoint{x, y, speed});
+        }
+        line = next ? next + 1 : nullptr;
+    }
+
+    std::size_t n = points.size();
+    if (n >= 3 && points[n - 1].speedLimit == 0.0 &&
+        std::abs(std::hypot(points[n - 1].xIn - points[n - 2].xIn, points[n - 1].yIn - points[n - 2].yIn) - 20.0) <
+            0.5) {
+        points.pop_back();
+    }
+
+    std::vector<PathWaypoint> clean;
+    for (const PathWaypoint& point : points) {
+        if (clean.empty() ||
+            std::hypot(point.xIn - clean.back().xIn, point.yIn - clean.back().yIn) > 0.01) {
+            clean.push_back(point);
+        }
+    }
+    n = clean.size();
+    if (n < 2) {
+        return resampleDense(clean);
+    }
+
+    if (decelRate > 0.0 && clean[n - 1].speedLimit == 0.0) {
+        std::size_t i = n - 1;
+        while (i > 0) {
+            const double ramp =
+                std::sqrt(clean[i].speedLimit * clean[i].speedLimit +
+                          2.0 * decelRate * std::hypot(clean[i].xIn - clean[i - 1].xIn, clean[i].yIn - clean[i - 1].yIn));
+            if (clean[i - 1].speedLimit < ramp - 1.5) {
+                break;
+            }
+            i--;
+        }
+        const double beforeRamp = i > 0 ? clean[i - 1].speedLimit : topSpeed;
+        for (std::size_t k = i; k < n; ++k) {
+            clean[k].speedLimit = beforeRamp;
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        clean[i].speedLimit = std::min(1.0, std::max(0.05, clean[i].speedLimit / 127.0));
+    }
+    return resampleDense(clean);
 }
 
 std::vector<double> planPathSpeeds(const PlannedPath& path, double maxSpeedIps, double maxAccelIps2,
