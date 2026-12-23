@@ -10,6 +10,7 @@ class Feedforward {
 public:
     Feedforward() = default;
 
+    // Argument order is kV, kA, kS. RW-Template Feedforward is kS, kV, kA.
     Feedforward(double kV, double kA, double kS = 0.0) : kV_(kV), kA_(kA), kS_(kS) {}
 
     double calculate(double velocity, double acceleration) const {

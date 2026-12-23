@@ -2,6 +2,7 @@
 
 #include "autumn/control/velocity_drive.hpp"
 #include "autumn/logging/error_codes.hpp"
+#include "autumn/motion/follow.hpp"
 #include "autumn/motion/motion_drive_sink.hpp"
 #include "autumn/motion/motion_math.hpp"
 #include "autumn/motion/path.hpp"
@@ -104,6 +105,42 @@ void moveToPointProfiled(Pose target, Time timeout, MoveToPointParams params, Mo
     }
 
     stopMotionDrivetrain(settings);
+}
+
+void moveToPoseProfiled(Pose target, Time timeout, MoveToPoseParams params, MotionSettings settings) {
+    if (settings.poseGetter == nullptr || !requireProfiledDrive(settings, "moveToPoseProfiled")) {
+        return;
+    }
+
+    const Pose initial = settings.poseGetter();
+    const double distance = to_inches(initial.distance(target));
+    const double headingError =
+        std::abs(headingErrorDeg(to_degrees(target.theta), to_degrees(initial.theta), TurnDirection::Auto));
+    if (distance < 0.5 && headingError < 2.0) {
+        return;
+    }
+    if (distance < 0.5) {
+        turnProfiled(target.theta, timeout, {}, settings, nullptr);
+        return;
+    }
+
+    const double lead = std::max(params.lead, 0.0);
+    const double headingRad = to_radians(target.theta) + (params.reversed ? M_PI : 0.0);
+    const double leadIn = lead * distance;
+    PathWaypoint start{to_inches(initial.x), to_inches(initial.y), 1.0};
+    PathWaypoint carrot{to_inches(target.x) - std::sin(headingRad) * leadIn,
+                        to_inches(target.y) - std::cos(headingRad) * leadIn, 1.0};
+    PathWaypoint end{to_inches(target.x), to_inches(target.y), 1.0};
+    const PlannedPath path = plannedPathFromWaypoints({start, carrot, end});
+    if (path.samples.size() < 2) {
+        return;
+    }
+
+    const double speedScale = params.maxLateralSpeed.value() > 0.0 ? params.maxLateralSpeed.value() : 1.0;
+    const double maxSpeed = profileMaxSpeedIps(settings, 0.0) * speedScale;
+    const PathPlan plan =
+        planPath(path, maxSpeed, std::max(settings.profileMaxAccelIps2, 1.0), 120.0, 0.0, 0.0, true);
+    followPlannedRamsete(path, plan, timeout, params.reversed, true, settings);
 }
 
 void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSettings settings, SwingSide* lockedSide) {

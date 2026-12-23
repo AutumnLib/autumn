@@ -44,6 +44,13 @@ chassis.follow(path, 15, 6000, false);
 
 `Chassis::moveToPose` takes an `autumn::Pose` (inches + degrees on the team boundary). Driver mixing (`tank` / `arcade` / `curvature`) commands the injected `IDrivetrain` via body-frame voltage.
 
+`moveToPose` stays LemLib boomerang even after `setProfiledDrive`. Profiled pose motion is `moveToPoseProfiled`, which needs the velocity loop. `setProfiledDrive` takes `Feedforward(kV, kA, kS)`. RW-Template uses `kS, kV, kA`.
+
+```cpp
+chassis.setProfiledDrive(Feedforward(kV, kA, kS), leftVel, rightVel);
+chassis.moveToPoseProfiled(autumn::Pose(24, 24, 90), 4000_ms);
+```
+
 `follow` stays LemLib polyline pursuit; path column 3 is a 0–127 command. Pursuit, including default `follow()`, scales forward speed when heading error is large. Planned pursuit and RAMSETE use `followPath` after `setProfiledDrive`. Geometry (`Polyline` or `CatmullRom`) and tracker (`Pursuit` or `Ramsete`) are independent. Column 3 on `followPath` is a 0–127 cap. RAMSETE does not get a second heading cap.
 
 ```cpp
