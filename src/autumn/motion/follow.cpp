@@ -107,6 +107,11 @@ void followPursuit(const PlannedPath& path, const std::vector<double>& commands,
         // Path files store 0-127 on the same scale LemLib's motor commands use.
         // Convert once into the millivolt command scale the motions run in.
         double power = std::clamp(speed / 127.0, -1.0, 1.0) * maxScale;
+        // Pursuit has no RAMSETE heading term. Slow the forward command when the
+        // nose is off the path tangent. Column 3 stays a 0-127 command.
+        const double headingError =
+            std::remainder(closestSample.headingDeg - to_degrees(pose.theta), 360.0);
+        power *= pursuitHeadingSpeedScale(headingError);
         // LemLib slews the target speed against the lateral controller's slew,
         // so a speed drop at a corner is a ramp rather than a step.
         const double slewStep = std::max(settings.lateralSlew, 0.0);
