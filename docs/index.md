@@ -44,6 +44,15 @@ chassis.follow(path, 15, 6000, false);
 
 `Chassis::moveToPose` takes an `autumn::Pose` (inches + degrees on the team boundary). Driver mixing (`tank` / `arcade` / `curvature`) commands the injected `IDrivetrain` via body-frame voltage.
 
+`follow` stays LemLib polyline pursuit; path column 3 is a 0–127 command. Planned pursuit and RAMSETE use `followPath` after `setProfiledDrive`. Geometry (`Polyline` or `CatmullRom`) and tracker (`Pursuit` or `Ramsete`) are independent. Column 3 on `followPath` is a 0–127 cap.
+
+```cpp
+PathFollowParams planned;
+planned.geometry = PathGeometry::CatmullRom;
+planned.tracker = PathTracker::Ramsete;
+chassis.followPath(path, 6000, false, planned);
+```
+
 ## Paths
 
 Export paths from [Path.jerry.io](https://path.jerry.io) as `static/my_path.txt`:
