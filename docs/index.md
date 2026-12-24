@@ -44,6 +44,8 @@ chassis.follow(path, 15, 6000, false);
 
 `Chassis::moveToPose` takes an `autumn::Pose` (inches + degrees on the team boundary). Driver mixing (`tank` / `arcade` / `curvature`) commands the injected `IDrivetrain` via body-frame voltage.
 
+`chassis.calibrate()` calibrates the IMU. `chassis.calibrate(false)` skips IMU calibration. `calibrateImu()` remains. `setPose` / `getPose` keep Autumn compass heading (0 = +Y, clockwise). Numeric `setPose(x, y, theta, true)` takes theta in radians. `getPose(true)` returns the same pose; read heading with `to_radians`. Default odometry heading stays 0, not LemLib 0.6's `M_PI/2`. `moveToPoint` and swings stay on `Chassis`.
+
 `moveToPose` stays LemLib boomerang even after `setProfiledDrive`. Profiled pose motion is `moveToPoseProfiled`, which needs the velocity loop. `setProfiledDrive` takes `Feedforward(kV, kA, kS)`. RW-Template uses `kS, kV, kA`.
 
 ```cpp

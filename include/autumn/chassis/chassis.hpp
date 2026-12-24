@@ -114,17 +114,44 @@ public:
     }
 
     Pose getPose() const { return motion_.getPose(); }
+    // LemLib call shape. Autumn Pose.theta is always stored as radians.
+    // radians=false is the default team read (use to_degrees). radians=true is
+    // the same pose; read theta with to_radians. Heading stays Autumn compass
+    // (0 = +Y, clockwise). This does not apply LemLib 0.6's M_PI/2 frame shift.
+    Pose getPose(bool radians) const {
+        (void)radians;
+        return getPose();
+    }
     void setPose(const Pose& pose) {
         motion_.odometry().setPose(pose);
         if (localization::Resolver* resolver = motion_.resolver(); resolver != nullptr && resolver->isRunning()) {
             resolver->syncPose(pose);
         }
     }
+    // Autumn Pose.theta is already radians internally. radians=false matches
+    // Pose(x, y, headingDegrees). radians=true is the same stored pose.
+    void setPose(const Pose& pose, bool radians) {
+        (void)radians;
+        setPose(pose);
+    }
     void setPose(double xInches, double yInches, double headingDegrees = 0.0) {
         setPose(Pose(xInches, yInches, headingDegrees));
     }
+    void setPose(double xInches, double yInches, double theta, bool radians) {
+        if (radians) {
+            setPose(Pose(inches(xInches), inches(yInches), Angle(theta)));
+            return;
+        }
+        setPose(xInches, yInches, theta);
+    }
 
     void calibrateImu() { motion_.odometry().calibrateImu(); }
+    // LemLib: calibrate the IMU unless imu is false.
+    void calibrate(bool imu = true) {
+        if (imu) {
+            calibrateImu();
+        }
+    }
 
     // Refresh Motion-owned settings from this facade (motors, PIDs, settle windows).
     void refreshMotionSettings() { seedMotionSettings(); }
