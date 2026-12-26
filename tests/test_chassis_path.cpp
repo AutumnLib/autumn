@@ -230,7 +230,7 @@ TEST_CASE("Chassis followPath runs through the facade after setProfiledDrive") {
     Odometry odometry(config);
     odometry.update();
     Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03},
-                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensorSet{}, odometry);
+                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensors{}, odometry);
     chassis.setProfiledDrive(Feedforward(180.0, 20.0, 400.0), PID(8.0, 0.0, 0.0, 0.0, false),
                              PID(8.0, 0.0, 0.0, 0.0, false));
 

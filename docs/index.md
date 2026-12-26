@@ -4,15 +4,64 @@ Autumn is a VEX V5 PROS autonomous library template.
 
 ## Getting started
 
-1. Edit `templates/config.hpp` for ports and drivetrain geometry (plain inches/degrees).
-2. Implement `TemplateAuto::getRoutes()` in `templates/autonomous.hpp`.
-3. Run `make libautumn` then `make`.
+1. Wire hardware and `Chassis` in `src/main.cpp` (or use `templates/config.hpp` + `templates/autonomous.hpp`).
+2. Run `make libautumn` then `make`.
+
+The repo still ships a split template under `templates/`. You can fold everything into one `main.cpp` if you prefer.
+
+## Team wiring (single `main.cpp`)
+
+```cpp
+#include "main.h"
+#include "autumn/autumn.hpp"
+#include "pros/misc.hpp"
+
+namespace {
+pros::Controller controller{pros::E_CONTROLLER_MASTER};
+pros::MotorGroup leftMotors{-5, 4, -3};
+pros::MotorGroup rightMotors{6, -9, 7};
+pros::Imu imu{10};
+autumn::TrackingWheel verticalTracker{-11, 2.75, -2.5};
+autumn::TrackingWheel horizontalTracker{20, 2.75, -5.75};
+autumn::DrivetrainSpec drivetrainSpec{};
+autumn::PIDDefaults pidDefaults{};
+
+autumn::Odometry odometry{drivetrainSpec.trackWidth(), drivetrainSpec.wheelDiameter(), &verticalTracker,
+                          &horizontalTracker, &imu, &leftMotors, &rightMotors};
+
+autumn::Chassis chassis(
+    autumn::Drivetrain{&leftMotors, &rightMotors, drivetrainSpec.trackWidthIn, drivetrainSpec.wheelDiameterIn, 2.0},
+    autumn::fromPid(pidDefaults.lateral), autumn::fromPid(pidDefaults.angular),
+    autumn::OdomSensors{&verticalTracker, nullptr, &horizontalTracker, nullptr, &imu}, odometry);
+} // namespace
+
+void initialize() {
+    chassis.refreshMotionSettings();
+    chassis.calibrate();
+    chassis.start();
+}
+
+void opcontrol() {
+    while (true) {
+        chassis.arcade(controller.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),
+                       controller.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X));
+        pros::delay(10);
+    }
+}
+```
+
+`TrackingWheel{port, diameterIn, offsetIn}` owns the `pros::Rotation` on that port. `Odometry::Builder` remains for dual tracking wheels and extra options.
 
 ## Team API
 
 - **Units**: inches, degrees, and milliseconds at the team boundary (`chassis.moveToPoint(24, 0, 4000)`).
-- **Hardware**: register all devices in `templates/config.hpp`; access via `config()` in auton/driver.
-- **Auton menu**: override `getRoutes()` — no manual `addRoutine` in `main.cpp`.
+- **PID → motion settings**: `fromPid(pidDefaults.lateral)` and `fromPid(pidDefaults.angular)` for the `Chassis` constructor.
+- **Auton menu**: override `getRoutes()` in the template, or call `AutonSelector::addRoutine` from `initialize`.
+
+## Velocity, voltage, and open problems
+
+Planning notes on profiled drive vs voltage motions and open drivetrain-injection questions:
+[velocity-voltage-and-open-problems.md](velocity-voltage-and-open-problems.md).
 
 ## Architecture
 

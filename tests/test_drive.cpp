@@ -22,7 +22,7 @@ struct DriveRig {
     Chassis chassis{Drivetrain{&left, &right, 10.5, 4.0, 2.0},
                     ControllerSettings{},
                     ControllerSettings{},
-                    OdomSensorSet{.imu = &imu},
+                    OdomSensors{.imu = &imu},
                     odometry,
                     ExpoDriveCurve(0, 0, 1.0),
                     ExpoDriveCurve(0, 0, 1.0)};

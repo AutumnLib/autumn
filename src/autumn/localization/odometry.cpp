@@ -9,6 +9,19 @@
 
 namespace autumn {
 
+Odometry::Odometry(Length trackWidth, Length wheelDiameter, TrackingWheel* verticalWheel,
+                   TrackingWheel* horizontalWheel, pros::Imu* imu, pros::MotorGroup* leftMotors,
+                   pros::MotorGroup* rightMotors)
+    : Odometry(OdomConfig{
+          .trackWidth = trackWidth,
+          .wheelDiameter = wheelDiameter,
+          .verticalWheel = verticalWheel,
+          .horizontalWheel = horizontalWheel,
+          .imu = imu,
+          .leftMotors = leftMotors,
+          .rightMotors = rightMotors,
+      }) {}
+
 Odometry::Odometry(const OdomConfig& config) : config_(config) {
     if (config_.imu != nullptr) {
         imu_ = std::make_unique<hardware::V5IMU>(config_.imu);

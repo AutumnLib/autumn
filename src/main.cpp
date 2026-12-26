@@ -12,15 +12,22 @@
 namespace {
 
 TemplateConfig templateConfig;
-autumn::Odometry odometry{autumn::Odometry::configFrom(templateConfig)};
+autumn::Odometry odometry{
+    templateConfig.drivetrain.trackWidth(),
+    templateConfig.drivetrain.wheelDiameter(),
+    &templateConfig.verticalTracker,
+    &templateConfig.horizontalTracker,
+    &templateConfig.imu,
+    &templateConfig.leftMotors,
+    &templateConfig.rightMotors};
 
 autumn::Chassis chassis(
     autumn::Drivetrain{&templateConfig.leftMotors, &templateConfig.rightMotors, templateConfig.drivetrain.trackWidthIn,
                        templateConfig.drivetrain.wheelDiameterIn, 2.0},
-    autumn::controllerSettingsFrom(templateConfig.pidDefaults.lateral),
-    autumn::controllerSettingsFrom(templateConfig.pidDefaults.angular),
-    autumn::OdomSensorSet{&templateConfig.verticalTracker, nullptr, &templateConfig.horizontalTracker, nullptr,
-                          &templateConfig.imu},
+    autumn::fromPid(templateConfig.pidDefaults.lateral),
+    autumn::fromPid(templateConfig.pidDefaults.angular),
+    autumn::OdomSensors{&templateConfig.verticalTracker, nullptr, &templateConfig.horizontalTracker, nullptr,
+                       &templateConfig.imu},
     odometry, templateConfig.throttleCurve, templateConfig.steerCurve);
 
 TemplateAuto templateAuto{chassis};

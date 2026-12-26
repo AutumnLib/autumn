@@ -37,6 +37,9 @@ class Odometry {
 public:
     explicit Odometry(const OdomConfig& config);
 
+    Odometry(Length trackWidth, Length wheelDiameter, TrackingWheel* verticalWheel, TrackingWheel* horizontalWheel,
+             pros::Imu* imu, pros::MotorGroup* leftMotors, pros::MotorGroup* rightMotors);
+
     template <typename Config>
     static OdomConfig configFrom(Config& config) {
         return OdomConfig{
