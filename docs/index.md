@@ -33,13 +33,22 @@ autumn::Chassis chassis(
     autumn::Drivetrain{&leftMotors, &rightMotors, drivetrainSpec.trackWidthIn, drivetrainSpec.wheelDiameterIn, 2.0},
     autumn::fromPid(pidDefaults.lateral), autumn::fromPid(pidDefaults.angular),
     autumn::OdomSensors{&verticalTracker, nullptr, &horizontalTracker, nullptr, &imu}, odometry);
+
+autumn::AutonSelector autonSelector;
 } // namespace
 
 void initialize() {
     chassis.refreshMotionSettings();
     chassis.calibrate();
     chassis.start();
+    autonSelector.addAutons("Left", [] {});
+    autonSelector.addAutons("Right", [] {});
+    autonSelector.showLvglMenu();
 }
+
+void disabled() { autonSelector.pollDisabled(controller); }
+
+void autonomous() { autonSelector.runSelected(autonSelector.selectedIndex()); }
 
 void opcontrol() {
     while (true) {
@@ -52,11 +61,16 @@ void opcontrol() {
 
 `TrackingWheel{port, diameterIn, offsetIn}` owns the `pros::Rotation` on that port. `Odometry::Builder` remains for dual tracking wheels and extra options.
 
+`TrackingWheel` is move-only. Keep each wheel alive while `Odometry` and `Chassis` hold pointers to it. Do not move a wheel after taking its address. The template stores wheels on `TemplateConfig`.
+
 ## Team API
 
 - **Units**: inches, degrees, and milliseconds at the team boundary (`chassis.moveToPoint(24, 0, 4000)`).
 - **PID → motion settings**: `fromPid(pidDefaults.lateral)` and `fromPid(pidDefaults.angular)` for the `Chassis` constructor.
-- **Auton menu**: override `getRoutes()` in the template, or call `AutonSelector::addAutons` from `initialize`. Call `pollDisabled(controller)` from `disabled()` to cycle routines with the controller arrows. Selection is saved to `usd://autumn_auton.txt` when an SD card is present.
+- **Calibrate**: call `chassis.calibrate()` in `initialize`. `chassis.calibrate(false)` skips IMU calibration.
+- **Auton menu**: register routes with `addAutons`. Show the menu with `showLvglMenu`. Call `pollDisabled(controller)` from `disabled()`. Call `runSelected` from `autonomous()`.
+- **SD**: selection is saved to `/usd/autumn_auton.txt` when a card is present. Names may contain spaces.
+- **LLEMU**: `showLlemuMenu` draws at most six names. It does not refresh after later `addAutons`. It does not restore the SD selection. Prefer `showLvglMenu`. Do not mix LLEMU with LVGL.
 
 ## Velocity, voltage, and open problems
 

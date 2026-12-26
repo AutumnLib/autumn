@@ -13,7 +13,7 @@ Autumn is a PROS C++ template for VEX V5 autonomous programming. It combines a t
 - **Chassis facade**: `MotionFields` / drivetrain injection, `IDrivetrain` for driver output, arcade/curvature/tank, motion wrappers
 - **Multi-task driver**: `TemplateDriver::registerTask()` runs extra driver functions on their own `pros::Task`
 - **Logging**: LemLog-style topic logger (`TerminalSink`) + brain error codes (`E001`-`E004`) raised on disconnect / timeout / IMU cal
-- **Auton selector**: liblvgl owns the brain screen (`showLvglMenu()`); LLEMU (`showLlemuMenu()`) is fallback only — do not mix
+- **Auton selector**: register routes with `addAutons`. liblvgl owns the brain screen (`showLvglMenu()`); LLEMU (`showLlemuMenu()`) is fallback only — do not mix
 - **Config bag**: `templates/config.hpp` for motors, sensors, and tuning; access via `templateConfig` in templates
 - **Paths**: Path.jerry.io-compatible `static/*.txt` + `ASSET()` macro
 - **Hardware**: `Odometry` is non-copyable (pass by reference into `Chassis`)

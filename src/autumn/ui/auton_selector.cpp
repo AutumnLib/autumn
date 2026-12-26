@@ -14,7 +14,11 @@ namespace autumn {
 namespace {
 
 const std::string kEmptyName{};
-constexpr const char* kSdSelectionPath = "usd://autumn_auton.txt";
+#ifdef AUTUMN_HOST_TEST
+constexpr const char* kSdSelectionPath = "autumn_host_auton.txt";
+#else
+constexpr const char* kSdSelectionPath = "/usd/autumn_auton.txt";
+#endif
 
 void onRouteClicked(lv_event_t* event) {
     auto* selector = static_cast<AutonSelector*>(lv_event_get_user_data(event));
@@ -31,7 +35,7 @@ void onRouteClicked(lv_event_t* event) {
 void AutonSelector::addAutons(const std::string& name, std::function<void()> routine) {
     names_.push_back(name);
     routines_.push_back(std::move(routine));
-  if (list_ != nullptr) {
+    if (list_ != nullptr) {
         appendListButton(names_.size() - 1);
         refreshSelectionVisual();
     }
@@ -105,9 +109,10 @@ void AutonSelector::persistSelection() const {
     }
     std::ofstream out(kSdSelectionPath, std::ios::trunc);
     if (!out) {
+        std::printf("AutonSelector: could not write %s\n", kSdSelectionPath);
         return;
     }
-    out << names_[static_cast<std::size_t>(selectedIndex_)];
+    out << names_[static_cast<std::size_t>(selectedIndex_)] << '\n';
 }
 
 void AutonSelector::restoreSelection() {
@@ -116,10 +121,14 @@ void AutonSelector::restoreSelection() {
     }
     std::ifstream in(kSdSelectionPath);
     if (!in) {
+        std::printf("AutonSelector: could not read %s\n", kSdSelectionPath);
         return;
     }
     std::string saved;
-    in >> saved;
+    std::getline(in, saved);
+    if (!saved.empty() && saved.back() == '\r') {
+        saved.pop_back();
+    }
     if (saved.empty()) {
         return;
     }

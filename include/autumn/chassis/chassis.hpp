@@ -98,6 +98,7 @@ public:
         };
     }
 
+    // OdomSensors is stored and not applied. Pose comes from the Odometry argument.
     Chassis(Drivetrain drivetrain, ControllerSettings lateral, ControllerSettings angular,
                   OdomSensors sensors, Odometry& odometry, ExpoDriveCurve throttle = ExpoDriveCurve(),
                   ExpoDriveCurve steer = ExpoDriveCurve())
