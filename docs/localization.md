@@ -10,7 +10,7 @@ Autumn ships a distance-sensor localization stack under `autumn/localization/`:
 
 ## Team wiring
 
-1. Declare four `pros::Distance` sensors in `templates/config.hpp` (ports, body offsets in inches, mounting yaw in radians).
+1. Declare four `pros::Distance` sensors in `src/main.cpp` (or your config header): ports, body offsets in inches, mounting yaw in radians.
 2. Fill `autumn::localization::LocalizationConfig` (defaults mirror tuned values from the MIT reference stack).
 3. Construct `autumn::localization::Resolver`, call `configure(config, odom)`, then `start()` after `odom.start()`.
 4. Use `resolver.getResolvedPose()` or `chassis.getPose()` for telemetry. Async motions read pose through `MotionSettings::poseGetter`, which `Chassis` wires to `Motion::getPose()` — resolver output while the resolver task is running, raw odometry otherwise. The resolver still patches `Odometry` in place when corrections apply.

@@ -1,6 +1,6 @@
 # Autumn motion ownership map
 
-**Baseline:** Autumn `master` @ `8a9ee4e` (2026-12-23).
+**Baseline:** Autumn `master` @ `06de43f` (2026-12-26).
 
 This document answers “who owns what” and the runtime call chains for **follow**, **moveToPose**, and **driver control**. It is the architecture reference for parity planning.
 

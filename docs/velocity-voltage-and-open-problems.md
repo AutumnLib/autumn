@@ -1,6 +1,6 @@
 # Velocity, voltage, profiling, and open drivetrain problems
 
-**Autumn pin:** `master` @ `445357e1d8c38ba354c1043ac576a0300976a1b1`.  
+**Autumn pin:** `master` @ `06de43fab9ecdd981803fa7ecd3866304489189b`.  
 **Related:** [motion-ownership.md](motion-ownership.md).
 
 This document records the owner's direction and what the code does today. It does **not** decide injection or rename APIs.
