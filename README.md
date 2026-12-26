@@ -1,46 +1,43 @@
 # Autumn
 
-PROS library + template for VEX V5 auton: odometry, LemLib-style motions, optional MCL+EKF localization, and path following.
+PROS template and library for VEX V5 autonomous driving: wheel odometry, point and pose moves, path following, and optional distance-sensor localization.
 
-## Robot test today (this checkout)
+## Install
 
-Use this when the depot does not yet list the build you need.
+Install [PROS CLI](https://pros.cs.purdue.edu/v5/getting-started/index.html), then add the Autumn depot and apply the template. The nickname `Autumn` can be anything; the template name in `apply` must be lowercase `autumn`.
 
-1. Install [PROS CLI](https://pros.cs.purdue.edu/v5/getting-started/index.html) and open this folder as a PROS project.
-2. Apply the kernel and LVGL versions pinned in `project.pros` (same as CI release workflow).
-3. Edit ports and tuning in `src/main.cpp` (pattern below).
-4. Build and upload:
-
-```bash
-make libautumn
-make
-```
-
-5. Put the robot in disabled, pick an auton on the brain menu (controller left/right also cycles in disabled), then run auton or driver.
-
-### Install from the depot (after a release is listed)
-
-Use checkout build above until the depot files list the version you need.
-
-**Stable** ([stable.json](https://github.com/AutumnLib/autumn/blob/depot/stable.json)) — non-prerelease releases. `stable.json` stays empty until the first non-prerelease ships.
+**Stable** (non-prerelease releases). `stable.json` stays empty until the first non-prerelease ships.
 
 ```bash
 pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/stable.json
 pros conduct apply autumn
 ```
 
-**Beta** ([beta.json](https://github.com/AutumnLib/autumn/blob/depot/beta.json)) — prereleases.
+**Beta** (prereleases).
 
 ```bash
 pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/beta.json
 pros conduct apply autumn
 ```
 
-Depot nickname `Autumn` is arbitrary. The template name in `apply` must be lowercase `autumn`.
+Open the project folder in your editor, set motor ports and dimensions in `src/main.cpp`, and run `make` to build and upload.
 
-## `src/main.cpp` pattern
+## Build from a git checkout
 
-One file for hardware, chassis, auton menu, and driver. Optional split: `templates/config.hpp`, `templates/autonomous.hpp`, and `templates/driver.hpp` still ship with the template zip if you prefer that layout.
+Use this when you need a library build that is not on the depot yet, or when you are changing Autumn itself.
+
+1. Clone [AutumnLib/autumn](https://github.com/AutumnLib/autumn) and open it as a PROS project.
+2. Match the kernel and LVGL versions in `project.pros`.
+3. Build:
+
+```bash
+make libautumn
+make
+```
+
+## `src/main.cpp`
+
+One file holds hardware, chassis, auton menu, and driver code. You can instead use `templates/config.hpp`, `templates/autonomous.hpp`, and `templates/driver.hpp` if you want that split.
 
 ```cpp
 #include "main.h"
@@ -76,7 +73,7 @@ autumn::AutonSelector autonSelector;
 void initialize() {
     chassis.refreshMotionSettings();
     chassis.calibrate();        // IMU calibration (default)
-    // chassis.calibrate(false); // skip IMU when testing without a gyro
+    // chassis.calibrate(false); // skip IMU if you have no gyro
     chassis.start();
 
     autonSelector.addAutons("Default", [] {
@@ -102,28 +99,11 @@ void opcontrol() {
 }
 ```
 
-**Auton selector:** `showLvglMenu()` is the brain touch UI. Call `pollDisabled(controller)` from `disabled()` so left/right on the partner/master controller changes the selection. With an SD card inserted, the chosen auton name is written to `/usd/autumn_auton.txt` and restored on boot (names may include spaces).
+`showLvglMenu()` shows the auton picker on the brain. Call `pollDisabled(controller)` from `disabled()` so the controller left/right buttons change the selection. With an SD card, the selected name is saved in `/usd/autumn_auton.txt` and restored on boot.
 
-**Paths:** export from [Path.jerry.io](https://path.jerry.io) into `static/`, `ASSET(name_txt);`, then `chassis.follow(name_txt, lookahead, timeoutMs, reversed)`. Default `follow()` is LemLib-style polyline pursuit; the speed column is a 0–127 command, not Catmull–Rom. Planned pursuit and RAMSETE use `followPath` after `setProfiledDrive` (see [docs/index.md](docs/index.md)).
+`TrackingWheel` is move-only: keep each wheel object alive for as long as `Odometry` and `Chassis` use it.
 
-`TrackingWheel` is move-only—keep wheel objects alive for the life of `Odometry` / `Chassis`.
-
-## Layout
-
-```
-include/autumn/   Library headers
-src/autumn/       Library source (→ firmware/libautumn.a)
-src/main.cpp      Your robot wiring
-static/           Path text files
-templates/        Optional split config / auton / driver (not required)
-docs/             More detail
-```
-
-## Docs
-
-- [docs/index.md](docs/index.md) — motions, profiled drive, `followPath`
-- [docs/localization.md](docs/localization.md) — MCL + EKF resolver
-- [docs/motion-ownership.md](docs/motion-ownership.md) — call chains
+More on moves and paths: [docs/getting-started.md](docs/getting-started.md). Distance-sensor localization: [docs/localization.md](docs/localization.md).
 
 ## License
 

@@ -1,40 +1,40 @@
-# Localization (MCL + EKF resolver)
+# Localization (MCL + EKF)
 
-Autumn ships a distance-sensor localization stack under `autumn/localization/`:
+Distance sensors on the robot can correct wheel odometry on a VEX field map.
 
-- **`FieldMap` / `FieldConfig`**: VEX-style 144×144 in perimeter (±72 in) plus optional rectangular/circular obstacles for raycast prediction.
-- **`MCL`**: Monte Carlo localization with field raycast, Gaussian range likelihood, ESS resample, roughening.
-- **`EKF`**: 3-state unicycle filter with Joseph-form covariance; MCL pose feeds the measurement update.
-- **`Resolver`**: Background task (default 10 ms EKF / 50 ms MCL) that replays `Odometry` deltas, gates corrections (turn rate, NIS, confidence, stability), and writes bounded XY corrections into `Odometry` (heading stays on the IMU).
-- **`relocalize`**: `solveDirectWallPose` for start-of-match resets; `plannedBeamReset` when you know which wall was contacted.
+- **FieldMap**: 144×144 in field with optional obstacles for raycasts.
+- **MCL**: particle filter using range measurements.
+- **EKF**: smooths pose estimates; MCL supplies measurements.
+- **Resolver**: background task that applies bounded XY corrections to odometry (heading from the IMU).
+- **relocalize**: wall-based pose reset helpers for match start.
 
-## Team wiring
+## Wiring
 
-1. Declare four `pros::Distance` sensors in `src/main.cpp` (or your config header): ports, body offsets in inches, mounting yaw in radians.
-2. Fill `autumn::localization::LocalizationConfig` (defaults mirror tuned values from the MIT reference stack).
-3. Construct `autumn::localization::Resolver`, call `configure(config, odom)`, then `start()` after `odom.start()`.
-4. Use `resolver.getResolvedPose()` or `chassis.getPose()` for telemetry. Async motions read pose through `MotionSettings::poseGetter`, which `Chassis` wires to `Motion::getPose()` — resolver output while the resolver task is running, raw odometry otherwise. The resolver still patches `Odometry` in place when corrections apply.
-5. Prefer constructing `Resolver` inside `MotionFields` and calling `Chassis::start()` / `Motion::start()` so `motion_handler` receives the resolver pointer automatically. You can also call `autumn::motion_handler::setResolver(&resolver)` once at startup. Async motions suppress corrections during the motion task and may boundary-reanchor when the task finishes. You can still call `setMotionCorrectionSuppressed` manually for blocking moves that do not use `motion_handler::move`.
+1. Create four `pros::Distance` sensors in `src/main.cpp` (ports, offsets in inches, mounting angle in radians).
+2. Fill `autumn::localization::LocalizationConfig` (defaults are a reasonable starting point).
+3. Build `autumn::localization::Resolver`, call `configure(config, odom)`, then `start()` after `odom.start()`.
+4. Read pose with `chassis.getPose()` or `resolver.getResolvedPose()`.
+
+Put the resolver in `MotionFields` and start the chassis through `Chassis::start()` so async motions see corrected pose. You can instead call `autumn::motion_handler::setResolver(&resolver)` at startup.
 
 ### Sensor offsets (`SensorConfig`)
 
 | Field | Meaning |
 |-------|---------|
-| `dx`, `dy` | Sensor position in robot frame (+x right, +y forward), inches |
-| `dtheta` | Sensor boresight relative to robot heading, radians clockwise |
-| `minRange` / `maxRange` | Valid PROS return window (inches) |
+| `dx`, `dy` | Sensor on the robot (+x right, +y forward), inches |
+| `dtheta` | Boresight vs robot heading, radians clockwise |
+| `minRange` / `maxRange` | Valid range window, inches |
 | `minConfidence` | PROS confidence gate (0–63) |
 
 ### Tuning
 
-Adjust `MCLConfig`, `EKFConfig`, and `ResolverConfig` in one struct:
+Edit `MCLConfig`, `EKFConfig`, and `ResolverConfig` inside `LocalizationConfig`:
 
-- **Particles**: `mcl.numParticles` (default 500; lower on memory-limited bots).
-- **NIS gate**: `resolver.nisGate` (~9.21 for χ² 3 DOF).
-- **Debug trace**: host builds define `AUTUMN_RESOLVER_TRACE`; call `flushResolverTraceCsv()` for NlGanma-compatible CSV blocks.
-- **Corrections**: `resolver.maxCorrectionXY` while moving, `resolver.maxBoundaryCorrectionXY` at motion boundaries.
-- **Sensor latency**: `resolver.distanceSampleDelayMs` rewinds odom and shifts MCL raycasts (0 disables; RW often ~40 ms).
+- **Particles**: `mcl.numParticles` (default 500).
+- **NIS gate**: `resolver.nisGate` (often ~9.21 for three states).
+- **Corrections**: `resolver.maxCorrectionXY` while driving; `resolver.maxBoundaryCorrectionXY` at the end of a move.
+- **Latency**: `resolver.distanceSampleDelayMs` compensates sensor delay (0 turns compensation off).
 
-## Attribution
+## Credit
 
-MCL/EKF core algorithms are adapted from [NlGanma/vex-v5-localization](https://github.com/NlGanma/vex-v5-localization) (MIT).
+MCL/EKF logic is adapted from [NlGanma/vex-v5-localization](https://github.com/NlGanma/vex-v5-localization) (MIT).
