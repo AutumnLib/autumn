@@ -37,11 +37,11 @@ void runTurn(Angle target, Time timeout, TurnToParams params, MotionSettings set
     // the original brake mode back. Without this the robot coasts around the
     // swing arc instead of pivoting about the held side.
     pros::MotorGroup* heldMotors = nullptr;
-    pros::motor_brake_mode_e_t previousBrakeMode = pros::E_MOTOR_BRAKE_COAST;
+    pros::MotorBrake previousBrakeMode = pros::MotorBrake::coast;
     if (locked != nullptr) {
         heldMotors = (*locked == SwingSide::Left) ? settings.leftMotors : settings.rightMotors;
         previousBrakeMode = heldMotors->get_brake_mode();
-        heldMotors->set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+        heldMotors->set_brake_mode(pros::MotorBrake::hold);
     }
 
     const double maxOut = settings.maxVoltage * std::max(0.0, params.maxSpeed.value());

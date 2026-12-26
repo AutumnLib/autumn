@@ -149,11 +149,11 @@ void turnProfiled(Angle target, Time timeout, TurnToParams params, MotionSetting
     }
 
     pros::MotorGroup* heldMotors = nullptr;
-    pros::motor_brake_mode_e_t previousBrakeMode = pros::E_MOTOR_BRAKE_COAST;
+    pros::MotorBrake previousBrakeMode = pros::MotorBrake::coast;
     if (lockedSide != nullptr) {
         heldMotors = (*lockedSide == SwingSide::Left) ? settings.leftMotors : settings.rightMotors;
         previousBrakeMode = heldMotors->get_brake_mode();
-        heldMotors->set_brake_mode(pros::E_MOTOR_BRAKE_HOLD);
+        heldMotors->set_brake_mode(pros::MotorBrake::hold);
     }
 
     const Pose startPose = settings.poseGetter();
