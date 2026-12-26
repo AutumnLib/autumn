@@ -28,7 +28,7 @@ else
 IS_LIBRARY:=1
 endif
 LIBNAME:=autumn
-VERSION:=0.1.0-alpha
+VERSION:=0.2.0-beta
 
 ifeq ($(IS_LIBRARY),0)
 EXCLUDE_SRCDIRS+=src/autumn
