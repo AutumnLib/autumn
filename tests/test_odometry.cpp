@@ -462,6 +462,28 @@ TEST_CASE("TrackingWheel port constructor stores offset") {
     CHECK(to_inches(wheel.offset()) == doctest::Approx(-2.5));
 }
 
+TEST_CASE("port TrackingWheel updates odometry after the stub rotation moves") {
+    pros::Imu imu(1);
+    TrackingWheel wheel(11, 2.75, 0.0);
+    pros::Rotation* stub = pros::stubRotationOnPort(11);
+    REQUIRE(stub != nullptr);
+
+    OdomConfig config;
+    config.imu = &imu;
+    config.verticalWheel = &wheel;
+    Odometry odometry(config);
+
+    imu.set_rotation(0.0);
+    stub->setCentidegrees(0);
+    odometry.update();
+    stub->setCentidegrees(centidegreesForInches(10.0, 2.75));
+    odometry.update();
+
+    const Pose pose = odometry.getPose();
+    CHECK(to_inches(pose.distance(Pose{})) > 1.0);
+    CHECK(to_inches(pose.y) == autumn::test::absApprox(10.0, 0.25));
+}
+
 TEST_CASE("Odometry one-by-one constructor") {
     pros::Imu imu(1);
     TrackingWheel vertical(-11, 2.75, 0.0);

@@ -42,7 +42,7 @@ std::unique_ptr<pros::Task> poseDisplayTask;
 
 void initialize() {
     chassis.refreshMotionSettings();
-    odometry.calibrateImu();
+    chassis.calibrate();
     chassis.start();
 
     for (const auto& route : templateAuto.getRoutes().routes) {

@@ -1,4 +1,5 @@
 # Host-side Autumn tests. Not part of the PROS `make` or the template zip.
+# src/main.cpp is compiled by `make libautumn` / `make`, not by this suite.
 # Prefer gnu++26 (matches common.mk) but fall back to gnu++20 so the suite
 # builds on distro compilers older than GCC 14. Override with CXX_STANDARD=.
 CXX ?= g++
@@ -12,7 +13,7 @@ AUTUMN_SRC := $(wildcard $(ROOT)/src/autumn/*.cpp) \
 	$(wildcard $(ROOT)/src/autumn/*/*/*.cpp)
 SRCS := $(AUTUMN_SRC) $(wildcard *.cpp) stubs/pros/detail/scheduler.cpp
 BASE_CXXFLAGS := -std=$(CXX_STANDARD) -O1 -g -pthread -D_USE_MATH_DEFINES -DAUTUMN_RESOLVER_TRACE \
-	-Istubs -I$(ROOT)/include -I. \
+	-DAUTUMN_HOST_TEST -Istubs -I$(ROOT)/include -I. \
 	-Wall -Wextra -Wno-unused-parameter -Wno-deprecated-literal-operator
 CXXFLAGS := $(BASE_CXXFLAGS)
 ASAN_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
