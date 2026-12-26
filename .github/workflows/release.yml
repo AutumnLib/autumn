@@ -32,7 +32,7 @@ jobs:
         # pros-cli's get_version() relies on the removed pkg_resources module on
         # setuptools>=81, crashing every command with "Could not determine version"
         # (purduesigbots/pros-cli#403). Pin setuptools first to keep pkg_resources around.
-        run: pip install "setuptools<81" pros-cli
+        run: pip install "setuptools<81" "sentry-sdk<2" pros-cli
 
       - name: Install ARM GNU Toolchain
         uses: carlosperate/arm-none-eabi-gcc-action@v1
