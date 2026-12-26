@@ -2,9 +2,18 @@
 
 #include "autumn/ui/auton_selector.hpp"
 
+#include "liblvgl/lvgl.h"
 #include "pros/misc.hpp"
 
 #include <string>
+
+namespace {
+
+struct LvglStubCleanup {
+    ~LvglStubCleanup() { lvglStubReleaseAll(); }
+};
+
+} // namespace
 
 TEST_CASE("AutonSelector runSelected guards invalid index") {
     autumn::AutonSelector selector;
@@ -20,6 +29,7 @@ TEST_CASE("AutonSelector runSelected guards invalid index") {
 }
 
 TEST_CASE("AutonSelector addAutons after showLvglMenu grows list") {
+    LvglStubCleanup lvglCleanup;
     autumn::AutonSelector selector;
     selector.addAutons("first", [] {});
     selector.showLvglMenu();

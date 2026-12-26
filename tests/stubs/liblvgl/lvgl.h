@@ -41,7 +41,20 @@ inline lv_obj_t* lv_screen_active() {
     return &screen;
 }
 
-inline void lv_obj_clean(lv_obj_t*) { lvglStubObjects().clear(); }
+inline std::unordered_map<lv_obj_t*, void*>& lvglUserData() {
+    static std::unordered_map<lv_obj_t*, void*> data;
+    return data;
+}
+
+inline void lvglStubReleaseAll() {
+    for (lv_obj_t* obj : lvglStubObjects()) {
+        lvglUserData().erase(obj);
+        delete obj;
+    }
+    lvglStubObjects().clear();
+}
+
+inline void lv_obj_clean(lv_obj_t*) { lvglStubReleaseAll(); }
 
 inline lv_obj_t* lv_label_create(lv_obj_t*) {
     auto* obj = new lv_obj_t{};
@@ -68,11 +81,6 @@ inline lv_obj_t* lv_list_add_button(lv_obj_t*, const char*, const char*) {
     obj->id = lvglStubNextId();
     lvglStubObjects().push_back(obj);
     return obj;
-}
-
-inline std::unordered_map<lv_obj_t*, void*>& lvglUserData() {
-    static std::unordered_map<lv_obj_t*, void*> data;
-    return data;
 }
 
 inline void lv_obj_set_user_data(lv_obj_t* obj, void* user) {
