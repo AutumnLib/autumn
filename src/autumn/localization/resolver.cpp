@@ -569,7 +569,7 @@ void resolverTask(void*) {
         pollExtraPoseSources(s, dtScale, gMotionSuppressed.load(),
                              s.maxAngularRateSinceMcl > kMclCorrectionMaxTurnRate);
 
-        const std::uint32_t period = std::max(s.config.resolver.ekfPeriodMs, 1u);
+        const std::uint32_t period = std::max<std::uint32_t>(s.config.resolver.ekfPeriodMs, 1u);
         pros::delay(period);
     }
 }
