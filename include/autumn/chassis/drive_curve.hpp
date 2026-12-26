@@ -12,7 +12,7 @@ namespace autumn {
 // arguments), which teams worked around by scaling downstream. The deadband and
 // minOutput parameters mean the same thing as in LemLib; only the shape between
 // them differs, and the response is slightly softer than LemLib's for the same
-// `curve` value. See docs/index.md before copying LemLib tuning notes.
+// `curve` value. See docs/getting-started.md before copying LemLib tuning notes.
 class ExpoDriveCurve {
 public:
     ExpoDriveCurve(int deadband = 3, int minOutput = 10, double curve = 1.019)

@@ -1,87 +1,109 @@
 # Autumn
 
-Autumn is a PROS C++ template for VEX V5 autonomous programming. It combines a team `templates/config.hpp` registry, LemLib-inspired motion chaining (`motion_handler` + free-function motions), odometry, optional MCL+EKF localization, Pure Pursuit path following, and boomerang `moveToPose`. A discrete LTV unicycle tracker remains a documented stub (`LtvUnicycleController`), not used by `follow`.
+PROS template and library for VEX V5 autonomous driving: wheel odometry, point and pose moves, path following, and optional distance-sensor localization.
 
-## Features
+## Install
 
-- **Project shell**: `TemplateConfig`, `TemplateAuto`, `TemplateDriver`, and `Chassis` constructed in `src/main.cpp`
-- **Motion handler**: async motion task with `move`, `cancel`, `waitUntilPoint`, `waitUntilDistance`
-- **Motions**: `moveToPoint`, boomerang `moveToPose` (`Pose` target), `turnToHeading`, `turnToPoint`, `swingToHeading`, `swingToPoint`, `follow` (pure pursuit)
-- **Odometry**: tracking wheels + optional IMU heading fusion; optional `localization::Resolver` (raycast MCL + Joseph-form EKF)
-- **Hardware HAL**: `Encoder` / `IMU` / `MotorGroup` facades with micro-disconnect resilience (last-good + reconnect rebase)
-- **Composable controllers**: `Controller<In,Out>` with `PidController` / `FeedforwardController` / `SlewController` / `SlewedController` + `ChainedController` / `AdditiveController`; motions honor `MotionSettings` controller hooks
-- **Chassis facade**: `MotionFields` / drivetrain injection, `IDrivetrain` for driver output, arcade/curvature/tank, motion wrappers
-- **Multi-task driver**: `TemplateDriver::registerTask()` runs extra driver functions on their own `pros::Task`
-- **Logging**: LemLog-style topic logger (`TerminalSink`) + brain error codes (`E001`-`E004`) raised on disconnect / timeout / IMU cal
-- **Auton selector**: register routes with `addAutons`. liblvgl owns the brain screen (`showLvglMenu()`); LLEMU (`showLlemuMenu()`) is fallback only — do not mix
-- **Config bag**: `templates/config.hpp` for motors, sensors, and tuning; access via `templateConfig` in templates
-- **Paths**: Path.jerry.io-compatible `static/*.txt` + `ASSET()` macro
-- **Hardware**: `Odometry` is non-copyable (pass by reference into `Chassis`)
+Install [PROS CLI](https://pros.cs.purdue.edu/v5/getting-started/index.html), then add the Autumn depot and apply the template. The nickname `Autumn` can be anything; the template name in `apply` must be lowercase `autumn`.
 
-## Quick start
-
-1. Install [PROS CLI](https://pros.cs.purdue.edu/v5/getting-started/index.html), add the Autumn depot, and apply the template:
-
-   ```bash
-   # Stable releases only
-   pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/stable.json
-   # Or, to track prereleases/alphas instead:
-   pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/beta.json
-
-   pros conduct apply autumn
-   ```
-
-   Until the first non-prerelease version ships, `stable.json` is empty — use the `beta.json` depot to try alpha/beta builds.
-
-   > `Autumn` in `add-depot` is just a local nickname for the depot — call it whatever you want. The template name
-   > in `apply`/`upgrade` must be exactly `autumn` (lowercase); pros-cli matches template names case-sensitively,
-   > so `apply Autumn` will fail with a misleading `does not support kernel version ...` error.
-2. Configure hardware in [`templates/config.hpp`](templates/config.hpp).
-3. Define auton routes in [`templates/autonomous.hpp`](templates/autonomous.hpp) via `getRoutes()` and driver code in [`templates/driver.hpp`](templates/driver.hpp).
-4. Build the library and project:
+**Stable** (non-prerelease releases). `stable.json` stays empty until the first non-prerelease ships.
 
 ```bash
-make libautumn   # produces firmware/libautumn.a
-make             # builds hot/cold packages
+pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/stable.json
+pros conduct apply autumn
 ```
 
-5. Upload with PROS or VS Code.
+**Beta** (prereleases).
 
-## Project layout
-
-```
-include/autumn/     Library headers
-src/autumn/         Library implementations (compiled into libautumn.a)
-templates/          User config, auton, driver
-static/             Pure pursuit path files
-firmware/           libautumn.a + hot-cold-asset.mk
-docs/               Documentation (ReadTheDocs)
+```bash
+pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/beta.json
+pros conduct apply autumn
 ```
 
-## Example auton
+Open the project folder in your editor, set motor ports and dimensions in `src/main.cpp`, and run `make` to build and upload.
+
+## Build from a git checkout
+
+Use this when you need a library build that is not on the depot yet, or when you are changing Autumn itself.
+
+1. Clone [AutumnLib/autumn](https://github.com/AutumnLib/autumn) and open it as a PROS project.
+2. Match the kernel and LVGL versions in `project.pros`.
+3. Build:
+
+```bash
+make libautumn
+make
+```
+
+## `src/main.cpp`
+
+One file holds hardware, chassis, auton menu, and driver code. You can instead use `templates/config.hpp`, `templates/autonomous.hpp`, and `templates/driver.hpp` if you want that split.
 
 ```cpp
-chassis_.setPose(0, 0, 0);
-chassis_.moveToPoint(24, 0, 4000);
-chassis_.waitUntilDone();
-chassis_.turnToHeading(90, 2000);
-chassis_.follow(example_txt, 15, 6000);
+#include "main.h"
+#include "autumn/autumn.hpp"
+
+namespace {
+
+pros::Controller controller{pros::E_CONTROLLER_MASTER};
+pros::MotorGroup leftMotors{-5, 4, -3};
+pros::MotorGroup rightMotors{6, -9, 7};
+pros::Imu imu{10};
+
+// Rotation port, wheel diameter (in), lateral offset from robot center (in)
+autumn::TrackingWheel verticalTracker{-11, 2.75, -2.5};
+autumn::TrackingWheel horizontalTracker{20, 2.75, -5.75};
+
+autumn::DrivetrainSpec drivetrainSpec{};
+autumn::PIDDefaults pidDefaults{};
+
+autumn::Odometry odometry{drivetrainSpec.trackWidth(), drivetrainSpec.wheelDiameter(),
+                          &verticalTracker, &horizontalTracker, &imu, &leftMotors, &rightMotors};
+
+autumn::Chassis chassis(
+    autumn::Drivetrain{&leftMotors, &rightMotors, drivetrainSpec.trackWidthIn, drivetrainSpec.wheelDiameterIn,
+                       drivetrainSpec.gearRatio},
+    autumn::fromPid(pidDefaults.lateral), autumn::fromPid(pidDefaults.angular),
+    autumn::OdomSensors{&verticalTracker, nullptr, &horizontalTracker, nullptr, &imu}, odometry);
+
+autumn::AutonSelector autonSelector;
+
+} // namespace
+
+void initialize() {
+    chassis.refreshMotionSettings();
+    chassis.calibrate();        // IMU calibration (default)
+    // chassis.calibrate(false); // skip IMU if you have no gyro
+    chassis.start();
+
+    autonSelector.addAutons("Default", [] {
+        chassis.setPose(0, 0, 0);
+        chassis.moveToPoint(24, 0, 4000);
+        chassis.waitUntilDone();
+    });
+    autonSelector.addAutons("Skills", [] { /* your routine */ });
+
+    autonSelector.showLvglMenu();
+}
+
+void disabled() { autonSelector.pollDisabled(controller); }
+
+void autonomous() { autonSelector.runSelected(autonSelector.selectedIndex()); }
+
+void opcontrol() {
+    while (true) {
+        chassis.arcade(controller.get_analog(pros::E_CONTROLLER_ANALOG_LEFT_Y),
+                       controller.get_analog(pros::E_CONTROLLER_ANALOG_RIGHT_X));
+        pros::delay(10);
+    }
+}
 ```
 
-## LemLib comparison
+`showLvglMenu()` shows the auton picker on the brain. Call `pollDisabled(controller)` from `disabled()` so the controller left/right buttons change the selection. With an SD card, the selected name is saved in `/usd/autumn_auton.txt` and restored on boot.
 
-| Area | LemLib | Autumn |
-|------|--------|--------|
-| Config | Globals or chassis ctor blob | `templates/config.hpp` + `Chassis` construction |
-| Motions | v0.6 free functions + MotionHandler | Same pattern (`motion_handler` + free functions) |
-| Distribution | `liblemlib.a` | `libautumn.a` |
-| Hardware | User-owned | `templates/config.hpp` |
-| Advanced | PP, boomerang | PP + boomerang `moveToPose`; MCL+EKF resolver shipped; LTV stub only. Jerk-limited S-curve exists as a profile primitive. |
-| Drive curve | `ExpoDriveCurve` saturates near `minOutput` at full stick | Same parameters, but full stick maps to full scale (intentional divergence) |
+`TrackingWheel` is move-only: keep each wheel object alive for as long as `Odometry` and `Chassis` use it.
 
-## Documentation
-
-See [`docs/index.md`](docs/index.md). Motion ownership and call chains: [`docs/motion-ownership.md`](docs/motion-ownership.md). Remote depot manifest (`stable.json`/`beta.json`) is hosted on the `depot` branch, populated automatically on each release.
+More on moves and paths: [docs/getting-started.md](docs/getting-started.md). Distance-sensor localization: [docs/localization.md](docs/localization.md).
 
 ## License
 
