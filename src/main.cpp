@@ -46,7 +46,7 @@ void initialize() {
     chassis.start();
 
     for (const auto& route : templateAuto.getRoutes().routes) {
-        autonSelector.addRoutine(route.name, route.routine);
+        autonSelector.addAutons(route.name, route.routine);
     }
     autonSelector.showLvglMenu();
 
@@ -62,7 +62,7 @@ void initialize() {
     });
 }
 
-void disabled() {}
+void disabled() { autonSelector.pollDisabled(templateConfig.controller); }
 
 void competition_initialize() {}
 
