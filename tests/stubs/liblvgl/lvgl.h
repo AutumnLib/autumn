@@ -152,4 +152,6 @@ inline void lv_obj_add_state(lv_obj_t*, int) {}
 
 inline void lv_obj_remove_state(lv_obj_t*, int) {}
 
-inline void lv_obj_scroll_to_view(lv_obj_t*, int) {}
+typedef enum { LV_ANIM_OFF, LV_ANIM_ON } lv_anim_enable_t;
+
+inline void lv_obj_scroll_to_view(lv_obj_t*, lv_anim_enable_t) {}

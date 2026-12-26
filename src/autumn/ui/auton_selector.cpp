@@ -93,7 +93,7 @@ void AutonSelector::refreshSelectionVisual() {
         }
         if (static_cast<int>(i) == selectedIndex_) {
             lv_obj_add_state(button, LV_STATE_CHECKED);
-            lv_obj_scroll_to_view(button, 0);
+            lv_obj_scroll_to_view(button, LV_ANIM_OFF);
         } else {
             lv_obj_remove_state(button, LV_STATE_CHECKED);
         }

@@ -4,12 +4,10 @@
 #include <string>
 #include <vector>
 
+#include "pros/misc.hpp"
+
 struct _lv_obj_t;
 typedef _lv_obj_t lv_obj_t;
-
-namespace pros {
-class Controller;
-}
 
 namespace autumn {
 
