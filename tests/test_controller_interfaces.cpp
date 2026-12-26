@@ -63,7 +63,7 @@ TEST_CASE("Chassis LemLib constructor and MotionFields injection both build") {
     pros::MotorGroup right{2};
     Odometry odometry(OdomConfig{});
     Chassis lemlibStyle(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10, 0, 0.03}, ControllerSettings{3, 0, 0.2},
-                        OdomSensorSet{}, odometry);
+                        OdomSensors{}, odometry);
     CHECK(lemlibStyle.settings().maxVoltage == doctest::Approx(12000.0));
 
     MotionFields fields = makeDefaultMotionFields(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{1, 0, 0},

@@ -45,7 +45,7 @@ struct ControllerSettings {
     double slew = 0.0;
 };
 
-struct OdomSensorSet {
+struct OdomSensors {
     TrackingWheel* vertical1 = nullptr;
     TrackingWheel* vertical2 = nullptr;
     TrackingWheel* horizontal1 = nullptr;
@@ -53,8 +53,14 @@ struct OdomSensorSet {
     pros::Imu* imu = nullptr;
 };
 
-inline ControllerSettings controllerSettingsFrom(const PID& pid, double slew = 0.0) {
+using OdomSensorSet [[deprecated("use OdomSensors")]] = OdomSensors;
+
+inline ControllerSettings fromPid(const PID& pid, double slew = 0.0) {
     return ControllerSettings{pid.kP(), pid.kI(), pid.kD(), pid.windupRange(), 0.0, 0.0, 0.0, 0.0, slew};
+}
+
+[[deprecated("use fromPid")]] inline ControllerSettings controllerSettingsFrom(const PID& pid, double slew = 0.0) {
+    return fromPid(pid, slew);
 }
 
 inline MotionFields makeDefaultMotionFields(const Drivetrain& drivetrain, ControllerSettings lateral,
@@ -78,7 +84,7 @@ inline MotionFields makeDefaultMotionFields(const Drivetrain& drivetrain, Contro
 class Chassis {
 public:
     /** Builds OdomConfig from LemLib-shaped sensor wiring (v1/v2, h1/h2). */
-    static OdomConfig odomConfigFrom(const Drivetrain& drivetrain, const OdomSensorSet& sensors) {
+    static OdomConfig odomConfigFrom(const Drivetrain& drivetrain, const OdomSensors& sensors) {
         return OdomConfig{
             .trackWidth = inches(drivetrain.trackWidthIn),
             .wheelDiameter = inches(drivetrain.wheelDiameterIn),
@@ -93,7 +99,7 @@ public:
     }
 
     Chassis(Drivetrain drivetrain, ControllerSettings lateral, ControllerSettings angular,
-                  OdomSensorSet sensors, Odometry& odometry, ExpoDriveCurve throttle = ExpoDriveCurve(),
+                  OdomSensors sensors, Odometry& odometry, ExpoDriveCurve throttle = ExpoDriveCurve(),
                   ExpoDriveCurve steer = ExpoDriveCurve())
         : Chassis(makeDefaultMotionFields(drivetrain, lateral, angular), drivetrain, odometry, lateral, angular,
                   sensors, throttle, steer) {}
@@ -368,7 +374,7 @@ public:
 
 private:
     Chassis(MotionFields fields, Drivetrain drivetrain, Odometry& odometry, ControllerSettings lateral,
-            ControllerSettings angular, OdomSensorSet sensors, ExpoDriveCurve throttle, ExpoDriveCurve steer)
+            ControllerSettings angular, OdomSensors sensors, ExpoDriveCurve throttle, ExpoDriveCurve steer)
         : motion_(std::move(fields), &odometry),
           drivetrain_(drivetrain),
           throttle_(throttle),
@@ -439,7 +445,7 @@ private:
     ExpoDriveCurve steer_;
     ControllerSettings lateralSettings_;
     ControllerSettings angularSettings_;
-    OdomSensorSet sensors_;
+    OdomSensors sensors_;
     Feedforward driveFeedforward_{};
     PID leftVelocityPid_{0.03, 0.0, 0.0, 0.0, false};
     PID rightVelocityPid_{0.03, 0.0, 0.0, 0.0, false};

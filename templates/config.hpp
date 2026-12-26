@@ -15,11 +15,8 @@ struct TemplateConfig {
     pros::MotorGroup rightMotors{6, -9, 7};
 
     pros::Imu imu{10};
-    pros::Rotation verticalEnc{-11};
-    pros::Rotation horizontalEnc{20};
-
-    autumn::TrackingWheel verticalTracker{&verticalEnc, 2.75, -2.5};
-    autumn::TrackingWheel horizontalTracker{&horizontalEnc, 2.75, -5.75};
+    autumn::TrackingWheel verticalTracker{-11, 2.75, -2.5};
+    autumn::TrackingWheel horizontalTracker{20, 2.75, -5.75};
 
     autumn::ExpoDriveCurve throttleCurve{3, 10, 1.019};
     autumn::ExpoDriveCurve steerCurve{3, 10, 1.019};

@@ -74,7 +74,7 @@ TEST_CASE("moveToPoint uses profiled wheel control when feedforward is wired") {
     odomConfig.rightMotors = &right;
     Odometry odometry(odomConfig);
     Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{}, ControllerSettings{},
-                    OdomSensorSet{}, odometry);
+                    OdomSensors{}, odometry);
     chassis.setProfiledDrive(Feedforward(200.0, 20.0, 800.0), PID(5.0, 0.0, 0.0, 0.0, false),
                              PID(5.0, 0.0, 0.0, 0.0, false));
     chassis.setPose(Pose(0.0, 0.0, 0.0));
@@ -135,7 +135,7 @@ TEST_CASE("moveToPose stays boomerang when profiled drive is wired") {
     Odometry odometry(config);
     odometry.update();
     Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03},
-                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensorSet{}, odometry);
+                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensors{}, odometry);
     chassis.setProfiledDrive(Feedforward(180.0, 20.0, 400.0), PID(8.0, 0.0, 0.0, 0.0, false),
                              PID(8.0, 0.0, 0.0, 0.0, false));
 
@@ -171,7 +171,7 @@ TEST_CASE("moveToPoseProfiled reaches a pose through the velocity loop") {
     Odometry odometry(config);
     odometry.update();
     Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03},
-                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensorSet{}, odometry);
+                    ControllerSettings{3.0, 0.0, 0.2}, OdomSensors{}, odometry);
     chassis.setProfiledDrive(Feedforward(180.0, 20.0, 400.0), PID(8.0, 0.0, 0.0, 0.0, false),
                              PID(8.0, 0.0, 0.0, 0.0, false));
 

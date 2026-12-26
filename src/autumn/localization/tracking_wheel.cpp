@@ -19,9 +19,19 @@ TrackingWheel::TrackingWheel(pros::Rotation* encoder, Length wheelDiameter, Leng
       wheelDiameter_(wheelDiameter),
       offset_(offsetFromCenter) {}
 
-void TrackingWheel::setEncoder(hardware::Encoder* encoder) { encoder_ = nonOwning(encoder); }
+TrackingWheel::TrackingWheel(int rotationPort, double wheelDiameterIn, double offsetFromCenterIn)
+    : ownedRotation_(std::make_unique<pros::Rotation>(rotationPort)),
+      encoder_(std::make_shared<hardware::V5RotationEncoder>(ownedRotation_.get())),
+      wheelDiameter_(inches(wheelDiameterIn)),
+      offset_(inches(offsetFromCenterIn)) {}
+
+void TrackingWheel::setEncoder(hardware::Encoder* encoder) {
+    ownedRotation_.reset();
+    encoder_ = nonOwning(encoder);
+}
 
 void TrackingWheel::setEncoder(pros::Rotation* encoder) {
+    ownedRotation_.reset();
     encoder_ = std::make_shared<hardware::V5RotationEncoder>(encoder);
 }
 

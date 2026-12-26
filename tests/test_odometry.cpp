@@ -456,3 +456,22 @@ TEST_CASE("dual horizontal wheels average strafe travel") {
     CHECK(to_inches(pose.x) == autumn::test::absApprox(-6.0, 0.35));
     CHECK(to_inches(pose.y) == autumn::test::absApprox(0.0, 0.35));
 }
+
+TEST_CASE("TrackingWheel port constructor stores offset") {
+    TrackingWheel wheel(-11, 2.75, -2.5);
+    CHECK(to_inches(wheel.offset()) == doctest::Approx(-2.5));
+}
+
+TEST_CASE("Odometry one-by-one constructor") {
+    pros::Imu imu(1);
+    TrackingWheel vertical(-11, 2.75, 0.0);
+    TrackingWheel horizontal(20, 2.75, 0.0);
+    pros::MotorGroup left{1};
+    pros::MotorGroup right{2};
+    Odometry odometry(10.5_in, 4_in, &vertical, &horizontal, &imu, &left, &right);
+    odometry.setPose(Pose(5.0, 6.0, 45.0));
+    const Pose pose = odometry.getPose();
+    CHECK(to_inches(pose.x) == doctest::Approx(5.0));
+    CHECK(to_inches(pose.y) == doctest::Approx(6.0));
+    CHECK(to_degrees(pose.theta) == autumn::test::absApprox(45.0, 1e-6));
+}

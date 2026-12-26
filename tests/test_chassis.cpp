@@ -32,7 +32,7 @@ struct ChassisRig {
         : odometry(makeConfig()),
           chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0},
                   ControllerSettings{10.0, 0.0, 0.03, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
-                  ControllerSettings{3.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}, OdomSensorSet{}, odometry) {
+                  ControllerSettings{3.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}, OdomSensors{}, odometry) {
         sim.tauSec = 0.03;
         sim.bindDrive(&left, &right);
         sim.bindImu(&imu);
@@ -99,7 +99,7 @@ TEST_CASE("Chassis converts its ControllerSettings slew into millivolts") {
     Odometry odometry(OdomConfig{});
     Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0},
                           ControllerSettings{50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0},
-                          ControllerSettings{3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, OdomSensorSet{},
+                          ControllerSettings{3.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0}, OdomSensors{},
                           odometry);
     std::int32_t firstCommand = -1;
     pros::testing::setDelayHook([&](std::uint32_t milliseconds) {
@@ -147,7 +147,7 @@ TEST_CASE("Chassis honours the smallError settle window") {
         Chassis chassis(
             Drivetrain{&left, &right, 10.5, 4.0, 2.0},
             ControllerSettings{10.0, 0.0, 0.03, 0.0, testCase.smallError, 0.0, 0.0, 0.0, 0.0},
-            ControllerSettings{3.0, 0.0, 0.2, 0.0, testCase.smallError, 0.0, 0.0, 0.0, 0.0}, OdomSensorSet{},
+            ControllerSettings{3.0, 0.0, 0.2, 0.0, testCase.smallError, 0.0, 0.0, 0.0, 0.0}, OdomSensors{},
             odometry);
 
         CAPTURE(testCase.smallError);
@@ -178,7 +178,7 @@ TEST_CASE("Chassis motion settings run in millivolts, not a normalized unit") {
     config.rightMotors = &right;
     Odometry odometry(config);
     Chassis chassis(Drivetrain{&left, &right, 10.5, 4.0, 2.0}, ControllerSettings{10.0, 0.0, 0.03, 5.0},
-                    ControllerSettings{3.0, 0.0, 0.2, 5.0}, OdomSensorSet{}, odometry);
+                    ControllerSettings{3.0, 0.0, 0.2, 5.0}, OdomSensors{}, odometry);
 
     const MotionSettings settings = chassis.settings();
     CHECK(settings.maxVoltage == 12000.0);

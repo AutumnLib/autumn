@@ -22,6 +22,14 @@ public:
     TrackingWheel(pros::Rotation* encoder, double wheelDiameterIn, double offsetFromCenterIn)
         : TrackingWheel(encoder, inches(wheelDiameterIn), inches(offsetFromCenterIn)) {}
 
+    /** Owns a pros::Rotation constructed on rotationPort. */
+    TrackingWheel(int rotationPort, double wheelDiameterIn, double offsetFromCenterIn);
+
+    TrackingWheel(const TrackingWheel&) = delete;
+    TrackingWheel& operator=(const TrackingWheel&) = delete;
+    TrackingWheel(TrackingWheel&&) noexcept = default;
+    TrackingWheel& operator=(TrackingWheel&&) noexcept = default;
+
     void setEncoder(hardware::Encoder* encoder);
     void setEncoder(pros::Rotation* encoder);
     void setWheelDiameter(Length diameter);
@@ -42,6 +50,7 @@ public:
     Length offset() const { return offset_; }
 
 private:
+    std::unique_ptr<pros::Rotation> ownedRotation_;
     std::shared_ptr<hardware::Encoder> encoder_;
     Length wheelDiameter_{2.75_in};
     Length offset_{0_in};
