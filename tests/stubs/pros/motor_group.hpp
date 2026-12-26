@@ -9,6 +9,13 @@
 
 namespace pros {
 
+enum class MotorBrake {
+    coast = 0,
+    brake = 1,
+    hold = 2,
+    invalid = INT32_MAX
+};
+
 enum motor_brake_mode_e_t {
     E_MOTOR_BRAKE_COAST = 0,
     E_MOTOR_BRAKE_BRAKE = 1,
@@ -51,11 +58,13 @@ public:
         return 1;
     }
 
+    std::int32_t set_brake_mode(MotorBrake mode) { return set_brake_mode(static_cast<motor_brake_mode_e_t>(mode)); }
+
     std::int32_t set_brake_mode_all(motor_brake_mode_e_t mode) { return set_brake_mode(mode); }
 
-    motor_brake_mode_e_t get_brake_mode(std::uint8_t index = 0) const {
+    MotorBrake get_brake_mode(std::uint8_t index = 0) const {
         (void)index;
-        return brakeMode_;
+        return static_cast<MotorBrake>(brakeMode_);
     }
 
     std::int32_t get_current_limit() const { return connected_ ? currentLimitMa_ : PROS_ERR; }
