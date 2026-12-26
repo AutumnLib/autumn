@@ -2,29 +2,39 @@
 
 #include "liblvgl/lvgl.h"
 #include "pros/llemu.hpp"
+#include "pros/misc.hpp"
 
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
+#include <string>
 
 namespace autumn {
 
 namespace {
+
 const std::string kEmptyName{};
+constexpr const char* kSdSelectionPath = "usd://autumn_auton.txt";
 
 void onRouteClicked(lv_event_t* event) {
     auto* selector = static_cast<AutonSelector*>(lv_event_get_user_data(event));
-    auto* button = static_cast<lv_obj_t*>(lv_event_get_target(event));
+    lv_obj_t* button = static_cast<lv_obj_t*>(lv_event_get_target(event));
     if (selector == nullptr || button == nullptr) {
         return;
     }
     const auto index = static_cast<int>(reinterpret_cast<std::intptr_t>(lv_obj_get_user_data(button)));
     selector->setSelectedIndex(index);
 }
+
 } // namespace
 
-void AutonSelector::addRoutine(const std::string& name, std::function<void()> routine) {
+void AutonSelector::addAutons(const std::string& name, std::function<void()> routine) {
     names_.push_back(name);
     routines_.push_back(std::move(routine));
+  if (list_ != nullptr) {
+        appendListButton(names_.size() - 1);
+        refreshSelectionVisual();
+    }
 }
 
 void AutonSelector::runSelected(int index) {
@@ -46,8 +56,82 @@ void AutonSelector::showLlemuMenu() const {
     }
 }
 
+void AutonSelector::appendListButton(std::size_t index) {
+    if (list_ == nullptr || index >= names_.size()) {
+        return;
+    }
+    lv_obj_t* button = lv_list_add_button(list_, nullptr, names_[index].c_str());
+    lv_obj_set_user_data(button, reinterpret_cast<void*>(static_cast<std::intptr_t>(index)));
+    lv_obj_add_event_cb(button, onRouteClicked, LV_EVENT_CLICKED, this);
+    if (listButtons_.size() <= index) {
+        listButtons_.resize(index + 1, nullptr);
+    }
+    listButtons_[index] = button;
+}
+
+void AutonSelector::refreshSelectionVisual() {
+    if (statusLabel_ != nullptr) {
+        if (names_.empty()) {
+            lv_label_set_text(statusLabel_, "Autumn Auton Selector");
+        } else {
+            const std::size_t idx = static_cast<std::size_t>(selectedIndex_);
+            if (selectedIndex_ >= 0 && selectedIndex_ < static_cast<int>(names_.size())) {
+                const std::string text = "Selected: " + names_[idx];
+                lv_label_set_text(statusLabel_, text.c_str());
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < listButtons_.size(); ++i) {
+        lv_obj_t* button = listButtons_[i];
+        if (button == nullptr) {
+            continue;
+        }
+        if (static_cast<int>(i) == selectedIndex_) {
+            lv_obj_add_state(button, LV_STATE_CHECKED);
+            lv_obj_scroll_to_view(button, 0);
+        } else {
+            lv_obj_remove_state(button, LV_STATE_CHECKED);
+        }
+    }
+}
+
+void AutonSelector::persistSelection() const {
+    if (selectedIndex_ < 0 || selectedIndex_ >= static_cast<int>(names_.size())) {
+        return;
+    }
+    if (pros::usd::is_installed() == 0) {
+        return;
+    }
+    std::ofstream out(kSdSelectionPath, std::ios::trunc);
+    if (!out) {
+        return;
+    }
+    out << names_[static_cast<std::size_t>(selectedIndex_)];
+}
+
+void AutonSelector::restoreSelection() {
+    if (pros::usd::is_installed() == 0 || names_.empty()) {
+        return;
+    }
+    std::ifstream in(kSdSelectionPath);
+    if (!in) {
+        return;
+    }
+    std::string saved;
+    in >> saved;
+    if (saved.empty()) {
+        return;
+    }
+    for (std::size_t i = 0; i < names_.size(); ++i) {
+        if (names_[i] == saved) {
+            selectedIndex_ = static_cast<int>(i);
+            return;
+        }
+    }
+}
+
 void AutonSelector::showLvglMenu() {
-    // Idempotent: never build a second list on the same screen.
     if (list_ != nullptr) {
         return;
     }
@@ -67,11 +151,17 @@ void AutonSelector::showLvglMenu() {
     lv_obj_set_size(list_, 460, 180);
     lv_obj_align(list_, LV_ALIGN_BOTTOM_MID, 0, -8);
 
+    listButtons_.clear();
+    listButtons_.resize(names_.size(), nullptr);
     for (std::size_t i = 0; i < names_.size(); ++i) {
-        lv_obj_t* button = lv_list_add_button(list_, nullptr, names_[i].c_str());
-        lv_obj_set_user_data(button, reinterpret_cast<void*>(static_cast<std::intptr_t>(i)));
-        lv_obj_add_event_cb(button, onRouteClicked, LV_EVENT_CLICKED, this);
+        appendListButton(i);
     }
+
+    restoreSelection();
+    if (selectedIndex_ < 0 || selectedIndex_ >= static_cast<int>(names_.size())) {
+        selectedIndex_ = names_.empty() ? 0 : 0;
+    }
+    refreshSelectionVisual();
 }
 
 void AutonSelector::setPoseText(const char* text) {
@@ -80,14 +170,32 @@ void AutonSelector::setPoseText(const char* text) {
     }
 }
 
-void AutonSelector::setSelectedIndex(int index) {
-    if (index >= 0 && index < static_cast<int>(names_.size())) {
-        selectedIndex_ = index;
-        if (statusLabel_ != nullptr) {
-            const std::string text = "Selected: " + names_[static_cast<std::size_t>(index)];
-            lv_label_set_text(statusLabel_, text.c_str());
-        }
+void AutonSelector::pollDisabled(pros::Controller& controller) {
+    if (names_.empty()) {
+        return;
     }
+    const int count = static_cast<int>(names_.size());
+    if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_LEFT)) {
+        const int next = (selectedIndex_ + count - 1) % count;
+        setSelectedIndex(next);
+    }
+    if (controller.get_digital_new_press(pros::E_CONTROLLER_DIGITAL_RIGHT)) {
+        const int next = (selectedIndex_ + 1) % count;
+        setSelectedIndex(next);
+    }
+}
+
+void AutonSelector::setSelectedIndex(int index) {
+    if (index < 0 || index >= static_cast<int>(names_.size())) {
+        return;
+    }
+    if (index == selectedIndex_) {
+        refreshSelectionVisual();
+        return;
+    }
+    selectedIndex_ = index;
+    refreshSelectionVisual();
+    persistSelection();
 }
 
 const std::string& AutonSelector::selectedName() const {

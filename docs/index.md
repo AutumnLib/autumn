@@ -56,7 +56,7 @@ void opcontrol() {
 
 - **Units**: inches, degrees, and milliseconds at the team boundary (`chassis.moveToPoint(24, 0, 4000)`).
 - **PID → motion settings**: `fromPid(pidDefaults.lateral)` and `fromPid(pidDefaults.angular)` for the `Chassis` constructor.
-- **Auton menu**: override `getRoutes()` in the template, or call `AutonSelector::addRoutine` from `initialize`.
+- **Auton menu**: override `getRoutes()` in the template, or call `AutonSelector::addAutons` from `initialize`. Call `pollDisabled(controller)` from `disabled()` to cycle routines with the controller arrows. Selection is saved to `usd://autumn_auton.txt` when an SD card is present.
 
 ## Velocity, voltage, and open problems
 
