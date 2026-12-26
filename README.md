@@ -18,18 +18,25 @@ make
 
 5. Put the robot in disabled, pick an auton on the brain menu (controller left/right also cycles in disabled), then run auton or driver.
 
-### After a beta depot release exists
+### Install from the depot (after a release is listed)
 
-When [beta.json](https://github.com/AutumnLib/autumn/blob/depot/beta.json) lists a version you want:
+Use checkout build above until the depot files list the version you need.
+
+**Stable** ([stable.json](https://github.com/AutumnLib/autumn/blob/depot/stable.json)) — non-prerelease releases. `stable.json` stays empty until the first non-prerelease ships.
+
+```bash
+pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/stable.json
+pros conduct apply autumn
+```
+
+**Beta** ([beta.json](https://github.com/AutumnLib/autumn/blob/depot/beta.json)) — prereleases.
 
 ```bash
 pros conduct add-depot Autumn https://raw.githubusercontent.com/AutumnLib/autumn/depot/beta.json
 pros conduct apply autumn
 ```
 
-Use depot nickname `Autumn` or any name you like. The template name in `apply` must be lowercase `autumn`.
-
-`stable.json` stays empty until the first non-prerelease ships.
+Depot nickname `Autumn` is arbitrary. The template name in `apply` must be lowercase `autumn`.
 
 ## `src/main.cpp` pattern
 
