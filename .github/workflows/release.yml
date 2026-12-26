@@ -25,7 +25,8 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          # pros-cli + sentry_sdk break on 3.15 (configure_scope removed).
+          python-version: "3.12"
 
       - name: Install PROS CLI
         # pros-cli's get_version() relies on the removed pkg_resources module on
