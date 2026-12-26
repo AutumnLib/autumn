@@ -3,6 +3,8 @@
 #include "autumn/localization/mcl.hpp"
 #include "autumn/util/units.hpp"
 
+#include "pros/error.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
